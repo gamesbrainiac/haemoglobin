@@ -1,0 +1,64 @@
+namespace haemo.engine
+
+const SELECT_FEATURE: str = "Feature: Cart\n\n  @smoke\n  Scenario: Adding\n    Given a cart\n\n  @smoke @slow\n  Scenario: Removing\n    Given a cart\n\n  Scenario Outline: Row <n>\n    Given a cart\n\n    Examples:\n      | n |\n      | 1 |\n      | 2 |\n"
+
+priv fn select_plans() -> Vec<SuitePlan> {
+    let suite = cart_suite()
+    let files: Vec<SourceFile> = [
+        SourceFile { path: "features/cart.feature", text: SELECT_FEATURE },
+        SourceFile { path: "features/deep/other.feature", text: "Feature: Other\n  @smoke\n  Scenario: Adding more\n    Given a cart\n" },
+    ]
+    let plan = plan_suite(suite, "shop", files, [SourceFile { path: "steps/cart.blood", text: "$WORLD/// @given a cart\npub fn start(mut w: World) {}\n" }])
+    [SuitePlan { suite, plan }]
+}
+
+/// The titles that are selected, or the message if there are none.
+priv fn selected(tags: str, name: str, paths: Vec<str>) -> Vec<str> {
+    let plans = select_plans()
+    let choices: Vec<PathChoice> = []
+    for p in paths {
+        let (path, line) = split_line(p)
+        choices.push(PathChoice { given: path.clone(), paths: ["sub/$path", path], line })
+    }
+    try {
+        let out: Vec<str> = []
+        for p in select_cases(plans, Selection { tags: parse_tags(tags)?, name: name.clone(), paths: choices })? {
+            for i in p.cases { out.push(plans[p.suite].plan.files[p.file].cases[i].title.clone()) }
+        }
+        out
+    } catch {
+        NothingSelected { why } => [why],
+        TagError { message, .. } => [message],
+    }
+}
+
+test "[test-running] Tag expression" {
+    assert selected("@smoke and not @slow", "", []) == ["Cart > Adding", "Other > Adding more"]
+}
+
+test "[test-running] Path and line" {
+    for line in ["3", "4", "5"] { assert selected("", "", ["features/cart.feature:$line"]) == ["Cart > Adding"] }
+    // The outline itself stands for all of its rows.
+    assert selected("", "", ["features/cart.feature:11"]) == ["Cart > Row 1 #1", "Cart > Row 2 #2"]
+}
+
+test "[test-running] Line of an example row" {
+    assert selected("", "", ["features/cart.feature:17"]) == ["Cart > Row 2 #2"]
+}
+
+test "paths select features and folders, and several widen the selection" {
+    assert selected("", "", ["features/deep"]) == ["Other > Adding more"]
+    assert selected("", "", ["features/deep/other.feature", "features/cart.feature:4"]) == ["Cart > Adding", "Other > Adding more"]
+    assert selected("", "", ["."]).len() == 5
+}
+
+test "different kinds narrow the selection" {
+    assert selected("", "Adding", []) == ["Cart > Adding", "Other > Adding more"]
+    assert selected("@smoke", "Adding", ["features/cart.feature"]) == ["Cart > Adding"]
+}
+
+test "nothing selected says what does not match" {
+    assert selected("@none", "", []) == ["no scenario matches this selection"]
+    assert selected("", "", ["features/cart.feature", "features/no.feature"]) == ["no scenario matches features/no.feature"]
+    assert selected("", "", ["features/cart.feature:6"]) == ["line 6 of features/cart.feature is not in a scenario"]
+}

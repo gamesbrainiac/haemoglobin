@@ -1,0 +1,38 @@
+#!/bin/sh
+# Records what `blood --json test` prints, in testdata/blood-output. Run it after a Blood upgrade, and
+# read the difference before you commit it. testdata/blood-output/README.md says what each file is.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root/testdata/blood-output
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-record.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+ws=$work/ws
+mkdir -p "$ws/pkg"
+(cd "$root" && blood build haemo.cli.main -o "$work/haemo") > /dev/null
+cp -R "$root/pkg/haemo" "$ws/pkg/haemo" && rm -f "$ws"/pkg/haemo/*_tests.blood
+cp -R "$root/testdata/projects/outcomes" "$ws/outcomes" && rm -rf "$ws/outcomes/expected"
+mkdir "$ws/pure"
+printf 'Package { name: "pure" }\n' > "$ws/pure/package.blood"
+printf 'namespace pure\ntest "adds" { assert "a".len() == 1 }\n' > "$ws/pure/pure_tests.blood"
+toolchain=$(sed -n 's/^[[:space:]]*toolchain:.*/&/p' "$root/workspace.blood")
+printf 'Workspace {\n%s\n    members: ["pkg/haemo", "outcomes", "pure"]\n}\n' "$toolchain" > "$ws/workspace.blood"
+cd "$ws/outcomes"
+"$work/haemo" generate > /dev/null
+
+# record NAME ARGS...: `blood` exits with 1 or 2 for most of these.
+record() {
+    file=$out/$1.json
+    shift
+    blood --json test --slowest 1000000 "$@" > "$file" || true
+}
+tests=haemo_gen/deep/outcome-list_tests.blood
+name="outcomes.haemo_gen.deep.outcome_list.Outcomes"
+record outcomes "$tests"
+record no-match "$name > Nothing like this"
+blood test pure.adds > /dev/null
+record cached pure.adds
+sed -i.bak 's/w.items += 1/w.items += "one"/' steps/steps.blood
+record step-does-not-compile "$name > One item" "$name > Tagged"
+mv steps/steps.blood.bak steps/steps.blood
+sed -i.bak 's/outcomes.steps.add(/outcomes.steps.gone(/' "$tests"
+record generated-does-not-compile "$name > One item"

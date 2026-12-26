@@ -4,13 +4,7 @@ namespace haemo.cli
 priv fn check(o: SuiteOptions) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let c = find_changes(load_project(o.suite)?)?
     print_issues(c.warnings)
-    let stale = c.writes.len() + c.orphans.len()
-    if stale == 0 {
-        say("${count(c.planned, "generated file")} up to date")
-        return 0
-    }
-    for w in c.writes { std.sys.Stdio.eprintln("${w.path}: ${if w.exists { "out of date" } else { "missing" }}") }
-    for path in c.orphans { std.sys.Stdio.eprintln("$path: its feature is gone") }
-    std.sys.Stdio.eprintln("haemo: ${count(stale, "generated file")} not up to date; run `haemo generate`")
-    1
+    if report_stale(c) > 0 { return 1 }
+    say("${count(c.planned, "generated file")} up to date")
+    0
 }

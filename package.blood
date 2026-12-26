@@ -1,0 +1,6 @@
+Package {
+    name: "acceptance"
+    caps: []
+    test_caps: [.Env, .Fs, .Process]
+    deps: [Dep { name: "haemo", caps: [] }]
+}

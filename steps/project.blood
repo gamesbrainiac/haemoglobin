@@ -1,0 +1,113 @@
+/// Steps that make a project, run `haemo` in it, and look at what happened.
+namespace acceptance.steps
+
+/// Something that is missing from this repository's own setup.
+@derive(Show)
+pub struct NotReady { pub why: str }
+
+/// Every scenario gets a workspace of its own, with the `haemo` library and an empty project called
+/// `shop`.
+///
+/// @given a project called shop with these steps:
+pub fn new_project(mut w: World, steps: str) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let workspace = std.test.TempDir.keep(move std.test.TempDir.with_prefix("haemo-")?)
+    w.project = std.path.join(workspace, "shop")
+    let library = std.path.join(workspace, "pkg/haemo")
+    std.sys.Fs.make_dir_all(library)?
+    for e in std.sys.Fs.list("pkg/haemo")? {
+        if e.name.ends_with(".blood") && !e.name.ends_with("_tests.blood") {
+            let _ = std.sys.Fs.copy_file("pkg/haemo/${e.name}", std.path.join(library, e.name))?
+        }
+    }
+    for line in std.sys.Fs.read_text("workspace.blood")?.lines() {
+        if !line.trim().starts_with("toolchain:") { continue }
+        std.sys.write_text(std.path.join(workspace, "workspace.blood"), "Workspace {\n$line\n    members: [\"pkg/haemo\", \"shop\"]\n}\n")?
+    }
+    put(w, "package.blood", "Package {\n    name: \"shop\"\n    deps: [Dep { name: \"haemo\", caps: [] }]\n}\n")?
+    put(w, "haemo.toml", "")?
+    put(w, "steps/shop.blood", "$steps\n")?
+}
+
+/// @after
+pub fn delete_project(mut w: World) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !w.project.is_empty() { std.sys.Fs.remove_tree(std.path.parent(w.project) ?? w.project)? }
+}
+
+priv fn put(w: World, path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = std.path.join(w.project, path)
+    std.sys.Fs.make_dir_all(std.path.parent(full) ?? ".")?
+    std.sys.write_text(full, text)?
+}
+
+priv fn get(w: World, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(std.path.join(w.project, path))?
+}
+
+/// @step the file {string}:
+pub fn write_file(mut w: World, path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { put(w, path, "$text\n")? }
+
+/// @when I change {string} to {string} in {string}
+pub fn change_file(mut w: World, from: str, to: str, path: str) needs { std.sys.Fs } fails { haemo.Mismatch, std.sys.IoError, std.Malformed } {
+    let old = get(w, path)?
+    haemo.contains_text(path, old, from)?
+    put(w, path, old.replace(from, to))?
+}
+
+/// @when I delete {string}
+pub fn delete_file(mut w: World, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove(std.path.join(w.project, path))?
+}
+
+/// @step I run {string}
+pub fn run_haemo(mut w: World, line: str) needs { std.sys.Fs, std.sys.Process } fails { NotReady, std.sys.IoError } {
+    if !std.sys.Fs.exists(HAEMO)? { fail NotReady { why: "there is no $HAEMO; run `./scripts/haemo test`, which builds it" } }
+    let words = split_words(line)
+    if words.is_empty() || words[0] != "haemo" { fail NotReady { why: "this step can only run haemo" } }
+    // The command starts in another folder, so the path must not depend on this one.
+    let c = std.sys.command(std.path.resolve(HAEMO)?)
+    for i in 1..words.len() { c.args.push(words[i].clone()) }
+    c.cwd = w.project.clone()
+    let o = std.sys.Process.run_status(c)?
+    w.out = o.stdout.clone()
+    w.err = o.stderr.clone()
+    w.code = if o.status is .Code(code) { code } else { 255 }
+}
+
+/// The words of a command. Single quotes keep a word with spaces together.
+priv fn split_words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = line.split("'")
+    for i in 0..parts.len() {
+        if i % 2 == 1 {
+            out.push(parts[i].clone())
+        } else {
+            for word in parts[i].split(" ") { if !word.is_empty() { out.push(word.clone()) } }
+        }
+    }
+    out
+}
+
+/// @then it exits with {int}
+pub fn exits_with(mut w: World, code: u8) fails { haemo.Mismatch } {
+    // The output says why, so it belongs in the message.
+    haemo.equal("exit code of a run that printed\n${w.out}${w.err}\nexit code", w.code, code)?
+}
+
+/// @then it prints {string}
+pub fn prints(mut w: World, part: str) fails { haemo.Mismatch } { haemo.contains_text("output", w.out, part)? }
+
+/// @then it prints:
+pub fn prints_lines(mut w: World, part: str) fails { haemo.Mismatch } { haemo.contains_text("output", w.out, part)? }
+
+/// @then it complains {string}
+pub fn complains(mut w: World, part: str) fails { haemo.Mismatch } { haemo.contains_text("errors", w.err, part)? }
+
+/// @then the file {string} contains {string}
+pub fn file_contains(mut w: World, path: str, part: str) needs { std.sys.Fs } fails { haemo.Mismatch, std.sys.IoError, std.Malformed } {
+    haemo.contains_text(path, get(w, path)?, part)?
+}
+
+/// @then there is no file {string}
+pub fn no_file(mut w: World, path: str) needs { std.sys.Fs } fails { haemo.Mismatch, std.sys.IoError } {
+    haemo.is_false("$path exists", std.sys.Fs.exists(std.path.join(w.project, path))?)?
+}

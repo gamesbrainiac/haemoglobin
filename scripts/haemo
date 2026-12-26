@@ -1,0 +1,6 @@
+#!/bin/sh
+# Builds our own `haemo`, and runs it in the current folder: ./scripts/haemo test
+# The steps of our own features run the same build.
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 2
+(cd "$root" && mkdir -p .haemo/bin && blood build haemo.cli.main -o .haemo/bin/haemo) > /dev/null || exit 2
+exec "$root/.haemo/bin/haemo" "$@"

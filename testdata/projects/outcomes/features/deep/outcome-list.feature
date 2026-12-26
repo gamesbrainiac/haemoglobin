@@ -50,3 +50,21 @@ Feature: Outcomes
   Scenario: "Quotes", \back\slashes, $dollars ${and} émojis 😀
     Then the text "$a ${b} \" é \\ 😀" has 16 characters
     And the numbers are -128, 18446744073709551615, +1.5E3 and .5
+
+  Scenario: Trap
+    When I add an item
+    And it divides by 0
+    Then there is 1 item
+
+  Scenario: Trap in a step used twice
+    When it divides by 1
+    And it divides by 0
+
+  Scenario: Bare assert
+    When I add an item
+    Then it asserts false
+    And there is 1 item
+
+  @timeout:300
+  Scenario: Too slow
+    When it never ends

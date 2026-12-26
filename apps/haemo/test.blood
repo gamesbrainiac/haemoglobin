@@ -1,0 +1,53 @@
+/// `haemo test`.
+namespace haemo.cli
+
+priv fn test_features(o: TestOptions) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    // Mistakes in the options come first, before anything is written or run.
+    let reports = read_report_options(o.report)?
+    let paint = read_colour_option(o.color)?
+    let tags = try { haemo.engine.parse_tags(o.tags ?? "")? } catch {
+        haemo.engine.TagError { at, message } => fail stop("--tags", "$message, at column ${at + 1}"),
+    }
+    let p = load_project(o.suite)?
+    let c = find_changes(p)?
+    print_issues(c.warnings)
+    let selection = haemo.engine.Selection { tags, name: (o.name ?? "").clone(), paths: [read_path(p, x) for x in o.paths] }
+    let picked = try { haemo.engine.select_cases(c.plans, selection)? } catch {
+        haemo.engine.NothingSelected { why } => fail stop("haemo test", why),
+    }
+    if o.locked {
+        if report_stale(c) > 0 { return 2 }
+    } else {
+        apply_changes(p, c)?
+    }
+    let now = std.sys.Clock.wall().ns / 1000000
+    let output = run_blood(p, c.plans, picked)?
+    let refusals = haemo.engine.explain_refusals(c.plans, picked, output.refused)
+    if !refusals.is_empty() { fail Stop { issues: refusals } }
+    let r = haemo.engine.join_results(c.plans, picked, output, now)
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str(haemo.engine.console_report(r, o.verbose, paint))) ?? false
+    save_results(p, c.plans, r, o.suite.is_some())
+    write_reports(reports, r)?
+    let status = r.case_totals().status()
+    if status == .Failed || status == .Unknown { 1 } else { 0 }
+}
+
+priv fn read_colour_option(choice: str) -> haemo.engine.Paint needs { std.sys.Env, std.sys.Stdio } fails { Stop } {
+    if choice != "auto" && choice != "always" && choice != "never" { fail stop("--color", "\"$choice\" is not one of auto, always and never") }
+    haemo.engine.choose_paint(choice, std.sys.Env.var("NO_COLOR") ?? "", std.sys.Stdio.is_tty(1))
+}
+
+/// A path as it was given, which is relative to the current folder. The paths in our own messages are
+/// relative to the project, so that is allowed too.
+priv fn read_path(p: Project, text: str) -> haemo.engine.PathChoice needs { std.sys.Env } {
+    let (raw, line) = haemo.engine.split_line(text)
+    let path = std.path.normalize(raw.replace("\\", "/"))
+    let here = (std.sys.Env.var("PWD") ?? "").replace("\\", "/")
+    let paths: Vec<str> = []
+    if !here.is_empty() {
+        let root = std.path.normalize(std.path.join(here, p.root))
+        paths.push(std.path.relative(root, std.path.normalize(std.path.join(here, path))))
+    }
+    if !paths.contains(path) { paths.push(path) }
+    haemo.engine.PathChoice { given: raw, paths, line }
+}

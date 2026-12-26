@@ -286,3 +286,87 @@ test "Outcomes > \"Quotes\", \\back\\slashes, $$dollars $${and} émojis 😀" {
         try { case_50()? } catch { e => std.test.fail_msg(e.report("features/deep/outcome-list.feature:50")) }
     }
 }
+
+// outcomes.steps.write_log needs std.sys.Fs.
+priv fn case_54() needs { std.sys.Fs } fails { haemo.StepFailure } {
+    let w = outcomes.steps.World.new()
+    defer after_1(mut w)?
+    defer outcomes.steps.quiet_after(mut w)
+    outcomes.steps.first(mut w)
+    outcomes.steps.second(mut w)
+    // 55: When I add an item
+    outcomes.steps.add(mut w)
+    // 56: And it divides by 0
+    outcomes.steps.divide(mut w, 0)
+    // 57: Then there is 1 item
+    try { outcomes.steps.count_items(mut w, 1)? } catch {
+        e => fail haemo.step_failure("features/deep/outcome-list.feature:57", 2, "$e")
+    }
+}
+
+test "Outcomes > Trap" {
+    provide { std.sys.SystemFs } {
+        try { case_54()? } catch { e => std.test.fail_msg(e.report("features/deep/outcome-list.feature:54")) }
+    }
+}
+
+// outcomes.steps.write_log needs std.sys.Fs.
+priv fn case_59() needs { std.sys.Fs } fails { haemo.StepFailure } {
+    let w = outcomes.steps.World.new()
+    defer after_1(mut w)?
+    defer outcomes.steps.quiet_after(mut w)
+    outcomes.steps.first(mut w)
+    outcomes.steps.second(mut w)
+    // 60: When it divides by 1
+    outcomes.steps.divide(mut w, 1)
+    // 61: And it divides by 0
+    outcomes.steps.divide(mut w, 0)
+}
+
+test "Outcomes > Trap in a step used twice" {
+    provide { std.sys.SystemFs } {
+        try { case_59()? } catch { e => std.test.fail_msg(e.report("features/deep/outcome-list.feature:59")) }
+    }
+}
+
+// outcomes.steps.write_log needs std.sys.Fs.
+// outcomes.steps.assert_false needs std.test.Asserts.
+priv fn case_63() needs { std.sys.Fs, std.test.Asserts } fails { haemo.StepFailure } {
+    let w = outcomes.steps.World.new()
+    defer after_1(mut w)?
+    defer outcomes.steps.quiet_after(mut w)
+    outcomes.steps.first(mut w)
+    outcomes.steps.second(mut w)
+    // 64: When I add an item
+    outcomes.steps.add(mut w)
+    // 65: Then it asserts false
+    outcomes.steps.assert_false(mut w)
+    // 66: And there is 1 item
+    try { outcomes.steps.count_items(mut w, 1)? } catch {
+        e => fail haemo.step_failure("features/deep/outcome-list.feature:66", 2, "$e")
+    }
+}
+
+test "Outcomes > Bare assert" {
+    provide { std.sys.SystemFs } {
+        try { case_63()? } catch { e => std.test.fail_msg(e.report("features/deep/outcome-list.feature:63")) }
+    }
+}
+
+// outcomes.steps.write_log needs std.sys.Fs.
+priv fn case_69() needs { std.sys.Fs } fails { haemo.StepFailure } {
+    let w = outcomes.steps.World.new()
+    defer after_1(mut w)?
+    defer outcomes.steps.quiet_after(mut w)
+    outcomes.steps.first(mut w)
+    outcomes.steps.second(mut w)
+    // 70: When it never ends
+    outcomes.steps.never_ends(mut w)
+}
+
+@timeout(ms: 300)
+test "Outcomes > Too slow" {
+    provide { std.sys.SystemFs } {
+        try { case_69()? } catch { e => std.test.fail_msg(e.report("features/deep/outcome-list.feature:69")) }
+    }
+}

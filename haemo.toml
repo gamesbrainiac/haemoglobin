@@ -1,0 +1,2 @@
+# Our own command, described and tested with itself. `./scripts/haemo test` builds it and runs these.
+layers = ["std.sys.Host"]

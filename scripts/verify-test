@@ -41,7 +41,8 @@ run 0.0.23 none
 expect "[dev-workflow] All checks pass" passed
 
 names_each_step() {
-    for case in "check=blood check" "lint=blood lint" "test=blood test" \
+    for case in "check=blood check" "lint=blood lint" "test --skip-tag acceptance=blood test" \
+        "build haemo.cli.main -o .haemo/bin/haemo=blood build" "run haemo.cli.main -- test --locked=haemo test" \
         "run haemo.cli.main -- check=haemo check" \
         "openspec validate --all --strict=openspec validate"; do
         run 0.0.23 "${case%%=*}"

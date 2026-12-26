@@ -1,0 +1,64 @@
+/// Explains why Blood could not compile the tests.
+namespace haemo.engine
+
+/// One issue for each different message in `refused`. Tests that were planned but not picked are left
+/// out, because a whole file may have been run to get some of its cases.
+///
+/// Blood's own message is kept as it is. If it is about a generated file, the issue is at the line of
+/// the feature that the code was generated from.
+pub fn explain_refusals(plans: Vec<SuitePlan>, picked: Vec<PickedFile>, refused: Vec<TestNote>) -> Vec<Issue> {
+    let ignored: Set<str> = []
+    for p in plans { for f in p.plan.files { for i in 0..f.cases.len() { let _ = ignored.insert(f.test_name(i)) } } }
+    for p in picked { for i in p.cases { let _ = ignored.remove(plans[p.suite].plan.files[p.file].test_name(i)) } }
+    let out: Vec<Issue> = []
+    let seen: Vec<str> = []
+    for r in refused {
+        // Without the name, a message such as `unknown test target` says too little.
+        let why = if r.why.contains("\n") || r.name == "request" { r.why.trim().clone() } else { "${r.name}: ${r.why}" }
+        if ignored.contains(r.name) || seen.contains(why) { continue }
+        seen.push(why.clone())
+        let at = feature_place(plans, why) ?? file_place("blood test")
+        let what = if at.line > 0 { "the test generated for this line does not compile" } else { "Blood cannot run the tests" }
+        out.push(issue(at, "$what:\n$why"))
+    }
+    out
+}
+
+/// The feature line behind the first place in a generated file that `why` names.
+priv fn feature_place(plans: Vec<SuitePlan>, why: str) -> Option<Place> {
+    for p in plans {
+        for f in p.plan.files {
+            let mark = "${f.path}:"
+            let at = why.find(mark) ?? why.len()
+            if at == why.len() { continue }
+            let line = leading_number(why[at + mark.len()..])
+            if line == 0 { continue }
+            return .Some(Place { path: f.feature.clone(), line: source_line(f.text, line), column: 0 })
+        }
+    }
+    .None
+}
+
+/// The feature line that line `line` of a generated file comes from, or 0. Each step has a comment
+/// with its line above it, and each case has its line in the name of its function.
+priv fn source_line(text: str, line: u64) -> u64 {
+    let found: u64 = 0
+    let n: u64 = 0
+    for l in text.lines() {
+        n += 1
+        if n > line { break }
+        let code = l.trim().clone()
+        let own = if code.starts_with("// ") { leading_number(code[3..]) } else { 0 }
+        for mark in ["priv fn case_", "try { case_", "case_"] {
+            if own == 0 && code.starts_with(mark) { own = leading_number(code[mark.len()..]) }
+        }
+        if own > 0 { found = own }
+    }
+    found
+}
+
+priv fn leading_number(text: str) -> u64 {
+    let end: u64 = 0
+    while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' { end += 1 }
+    std.num.parse_u64(text[..end]) ?? 0
+}

@@ -42,6 +42,10 @@ trap 'rm -rf "$work"' EXIT
 list_tests() { blood --json test --list > "$work/list.json"; }
 self_test() { ./scripts/verify-test > "$work/titles.txt"; }
 e2e_test() { ./scripts/e2e-test >> "$work/titles.txt"; }
+# Our own features need a build of `haemo`, so `haemo test` runs them once there is one.
+other_tests() { blood test --skip-tag acceptance; }
+build_haemo() { mkdir -p .haemo/bin && blood build haemo.cli.main -o .haemo/bin/haemo; }
+own_features() { blood run haemo.cli.main -- test --locked; }
 example_check() { (cd examples/cart && blood run haemo.cli.main -- check); }
 trace() {
     set -- --list "$work/list.json" --titles "$work/titles.txt"
@@ -51,7 +55,9 @@ trace() {
 
 step "blood check" blood check
 step "blood lint" blood lint
-step "blood test" blood test
+step "blood test" other_tests
+step "blood build" build_haemo
+step "haemo test" own_features
 step "haemo check" example_check
 step "openspec validate" openspec validate --all --strict
 if [ "${VERIFY_SELF_TEST:-}" = running ]; then

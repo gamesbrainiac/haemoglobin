@@ -1,0 +1,97 @@
+/// Reads what `blood --json test` prints. This is the only place that knows its format, which has no
+/// version of its own. Fields that we do not need are ignored.
+namespace haemo.engine
+
+/// The version of Blood whose output this was written for.
+pub const BLOOD_VERSION: str = "0.0.23"
+
+/// One test that Blood ran.
+@derive(Eq, Show)
+pub struct TestResult {
+    pub name: str
+    /// `Complete` when it passed. Otherwise `Failed`, `Timeout` or the like.
+    pub stop: str
+    pub detail: str
+    pub elapsed_ms: Option<u64>
+}
+
+/// A test that Blood left out, or could not run.
+@derive(Eq, Show)
+pub struct TestNote {
+    pub name: str
+    pub why: str
+}
+
+@derive(Eq, Show)
+pub struct TestOutput {
+    pub results: Vec<TestResult>
+    pub skipped: Vec<TestNote>
+    /// Tests that do not compile. When nothing can be loaded, the name is `request`.
+    pub refused: Vec<TestNote>
+}
+
+/// Why the output cannot be used.
+@derive(Eq)
+pub struct UnexpectedOutput { pub problem: str }
+
+impl std.Show for UnexpectedOutput {
+    fn show(x: UnexpectedOutput, mut s: str) {
+        s.push("cannot read the output of `blood --json test`: ${x.problem}. This version of haemo supports Blood $BLOOD_VERSION")
+    }
+}
+
+/// Reads the standard output of `blood --json test`.
+pub fn read_test_output(json: str) -> TestOutput fails { UnexpectedOutput } {
+    let root = try { std.json.Value.parse(json)? } catch { std.json.Bad { .. } => fail UnexpectedOutput { problem: "it is not JSON" } }
+    let out = TestOutput { results: [], skipped: read_notes(root, "exclusions")?, refused: read_notes(root, "refusals")? }
+    let times: Map<str, u64> = Map.new()
+    // Only there when it was asked for, and without the tests whose result was cached.
+    if root.get_view("slowest") is .Some(slowest) {
+        for i in 0..slowest.len() {
+            let .Some(x) = slowest.at_view(i) else { continue }
+            let at = "slowest[$i]"
+            let ms = member(x, at, "elapsed_ms")?.as_u64() ?? fail lacks("$at.elapsed_ms")
+            let _ = times.insert(text_field(x, at, "name")?, ms)
+        }
+    }
+    let choices = member(root, "", "choices")?
+    if !choices.is_array() { fail lacks("choices") }
+    for i in 0..choices.len() {
+        let .Some(x) = choices.at_view(i) else { continue }
+        let at = "choices[$i]"
+        let name = text_field(x, at, "name")?
+        let seen = member(x, at, "observation")?
+        // The test did not compile, and is in `refusals`.
+        if seen.is_null() { continue }
+        out.results.push(TestResult {
+            stop: text_field(seen, "$at.observation", "stop")?,
+            detail: text_field(seen, "$at.observation", "detail")?,
+            elapsed_ms: if (try times.get(name)) is .Ok(ms) { .Some(ms) } else { .None },
+            name,
+        })
+    }
+    out
+}
+
+priv fn lacks(path: str) -> UnexpectedOutput { UnexpectedOutput { problem: "the field `$path` is missing or has another type" } }
+
+priv fn path_of(at: str, key: str) -> str { if at.is_empty() { key.clone() } else { "$at.$key" } }
+
+priv fn member(v: std.json.Value, at: str, key: str) -> view std.json.Value from { v } fails { UnexpectedOutput } {
+    v.get_view(key) ?? fail lacks(path_of(at, key))
+}
+
+priv fn text_field(v: std.json.Value, at: str, key: str) -> str fails { UnexpectedOutput } {
+    member(v, at, key)?.as_str() ?? fail lacks(path_of(at, key))
+}
+
+priv fn read_notes(root: std.json.Value, key: str) -> Vec<TestNote> fails { UnexpectedOutput } {
+    let all = member(root, "", key)?
+    if !all.is_array() { fail lacks(key) }
+    let out: Vec<TestNote> = []
+    for i in 0..all.len() {
+        let .Some(x) = all.at_view(i) else { continue }
+        out.push(TestNote { name: text_field(x, "$key[$i]", "name")?, why: text_field(x, "$key[$i]", "why")? })
+    }
+    out
+}

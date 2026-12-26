@@ -1,0 +1,146 @@
+/// The results of a run, by feature, case and step. Every report is a function of this.
+namespace haemo.engine
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Status {
+    Passed
+    Failed
+    Skipped
+    /// Blood did not say.
+    Unknown
+}
+
+/// `passed`, as reports write it.
+pub fn Status.word(s: Status) -> str {
+    match s {
+        .Passed => "passed",
+        .Failed => "failed",
+        .Skipped => "skipped",
+        .Unknown => "unknown",
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StepResult {
+    /// As written, without the space after it.
+    pub keyword: str
+    pub text: str
+    pub line: u64
+    /// The rows of the step's table. Empty when it has none.
+    pub table: Vec<Vec<str>>
+    pub doc: Option<str>
+    pub status: Status
+    /// Why it failed.
+    pub message: str
+    /// The step function and its place. Empty when no function matches.
+    pub function: str
+    pub function_at: str
+}
+
+/// A hook or World function that failed. Those that pass are not recorded.
+@derive(Eq, Show, std.Json)
+pub struct HookFailure {
+    /// `before`, `after` or `world`.
+    pub phase: str
+    pub function: str
+    pub function_at: str
+    pub message: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CaseResult {
+    /// The title without the feature's name.
+    pub name: str
+    /// The scenario's keyword.
+    pub keyword: str
+    /// The line of the example row, or of the scenario.
+    pub line: u64
+    pub tags: Vec<str>
+    pub status: Status
+    /// Why it was skipped, or why it failed when that belongs to no step or hook.
+    pub message: str
+    pub hook: Option<HookFailure>
+    pub steps: Vec<StepResult>
+    /// The time that Blood gives for the test, which includes starting its process.
+    pub elapsed_ms: Option<u64>
+    /// When it ran, in milliseconds since 1970.
+    pub ran_at: i64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FeatureResult {
+    /// Empty when the project has only one suite.
+    pub suite: str
+    pub path: str
+    pub about: FeatureInfo
+    pub cases: Vec<CaseResult>
+}
+
+@derive(Eq, Show)
+pub struct Run { pub features: Vec<FeatureResult> }
+
+/// How many cases or steps have each status.
+@derive(Copy, Eq)
+pub struct Totals {
+    pub passed: u64
+    pub failed: u64
+    pub skipped: u64
+    pub unknown: u64
+}
+
+pub fn Totals.new() -> Totals { Totals { passed: 0, failed: 0, skipped: 0, unknown: 0 } }
+
+pub fn Totals.add(mut t: Totals, s: Status) {
+    match s {
+        .Passed => { t.passed += 1 },
+        .Failed => { t.failed += 1 },
+        .Skipped => { t.skipped += 1 },
+        .Unknown => { t.unknown += 1 },
+    }
+}
+
+pub fn Totals.all(t: Totals) -> u64 { t.passed + t.failed + t.skipped + t.unknown }
+
+/// `Failed` if anything failed, or else `Unknown` if anything has no result, or else `Passed`.
+/// It is `Skipped` only when everything was.
+pub fn Totals.status(t: Totals) -> Status {
+    if t.failed > 0 {
+        .Failed
+    } else if t.unknown > 0 {
+        .Unknown
+    } else if t.skipped > 0 && t.passed == 0 {
+        .Skipped
+    } else {
+        .Passed
+    }
+}
+
+/// `3 passed, 1 failed`, without the ones that are 0.
+impl std.Show for Totals {
+    fn show(x: Totals, mut s: str) {
+        let parts: Vec<str> = []
+        if x.passed > 0 || x.all() == 0 { parts.push("${x.passed} passed") }
+        if x.failed > 0 { parts.push("${x.failed} failed") }
+        if x.unknown > 0 { parts.push("${x.unknown} unknown") }
+        if x.skipped > 0 { parts.push("${x.skipped} skipped") }
+        s.push(std.text.join(parts, ", "))
+    }
+}
+
+pub fn FeatureResult.totals(f: FeatureResult) -> Totals {
+    let t = Totals.new()
+    for c in f.cases { t.add(c.status) }
+    t
+}
+
+pub fn Run.case_totals(r: Run) -> Totals {
+    let t = Totals.new()
+    for f in r.features { for c in f.cases { t.add(c.status) } }
+    t
+}
+
+pub fn Run.step_totals(r: Run) -> Totals {
+    let t = Totals.new()
+    for f in r.features { for c in f.cases { for s in c.steps { t.add(s.status) } } }
+    t
+}

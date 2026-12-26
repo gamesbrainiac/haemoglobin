@@ -1,0 +1,69 @@
+/// Writes the results to files: the reports that were asked for, and the results of the last run.
+namespace haemo.cli
+
+@derive(Copy, Eq)
+enum ReportFormat { Junit, CucumberJson }
+
+struct ReportOption {
+    format: ReportFormat
+    path: str
+}
+
+/// Reads options such as `junit=out/report.xml`.
+priv fn read_report_options(all: Vec<str>) -> Vec<ReportOption> fails { Stop } {
+    let out: Vec<ReportOption> = []
+    for text in all {
+        let at = text.find("=") ?? text.len()
+        let name = text[..at].clone()
+        let format: ReportFormat = if name == "junit" {
+            .Junit
+        } else if name == "cucumber-json" {
+            .CucumberJson
+        } else {
+            fail stop("--report", "there is no format \"$name\"; the formats are junit and cucumber-json")
+        }
+        if at + 1 >= text.len() { fail stop("--report", "$name needs a path, as in $name=PATH") }
+        out.push(ReportOption { format, path: text[at + 1..].clone() })
+    }
+    out
+}
+
+/// Writes every report that it can, and then stops if there was one that it could not write. The
+/// paths are relative to the current folder.
+priv fn write_reports(reports: Vec<ReportOption>, r: haemo.engine.Run) needs { std.sys.Fs } fails { Stop } {
+    let here = Project { root: "", package_name: "", suites: [] }
+    let issues: Vec<haemo.engine.Issue> = []
+    for x in reports {
+        let text = match x.format {
+            .Junit => haemo.engine.junit_report(r),
+            .CucumberJson => haemo.engine.cucumber_report(r),
+        }
+        try { write_file(here, x.path, text)? } catch { Stop { issues: found } => { for i in found { issues.push(i.clone()) } } }
+    }
+    if !issues.is_empty() { fail Stop { issues } }
+}
+
+const SAVED_FOLDER: str = ".haemo"
+const SAVED: str = ".haemo/last-run.json"
+
+/// Updates the saved results. They are only a convenience, so a problem with them is a warning.
+priv fn save_results(p: Project, plans: Vec<haemo.engine.SuitePlan>, r: haemo.engine.Run, some_suites: bool) needs { std.sys.Fs, std.sys.Stdio } {
+    let old: Vec<haemo.engine.FeatureResult> = []
+    try {
+        if file_exists(p.path(SAVED))? { old = haemo.engine.read_saved(read_file(p, SAVED)?)? }
+    } catch {
+        haemo.engine.Unreadable { why } => warn(SAVED, "cannot use the saved results, because $why; they are replaced"),
+        Stop { issues } => warn(SAVED, "${issues[0].message}; it is replaced"),
+    }
+    try {
+        // Nobody wants to commit these.
+        if !file_exists(p.path("$SAVED_FOLDER/.gitignore"))? { write_file(p, "$SAVED_FOLDER/.gitignore", "*\n")? }
+        write_file(p, SAVED, haemo.engine.write_saved(haemo.engine.merge_saved(plans, old, r, some_suites)))?
+    } catch { Stop { issues } => warn(SAVED, "the results are not saved: ${issues[0].message}") }
+}
+
+priv fn warn(path: str, message: str) needs { std.sys.Stdio } {
+    let s = stop(path, message)
+    s.issues[0].warning = true
+    print_issues(s.issues)
+}

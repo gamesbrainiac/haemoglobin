@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="haemo" tests="6" failures="3" errors="1">
+    <testsuite name="Cart" tests="1" failures="0" errors="0" skipped="0" file="features/cart.feature">
+        <testcase name="Adding an item" classname="Cart" time="1.234"/>
+    </testsuite>
+    <testsuite name="Checkout" tests="5" failures="3" errors="1" skipped="1" file="features/check out.feature">
+        <testcase name="Discount of 25% #2" classname="Checkout" time="0.020">
+            <failure message="total: wanted &lt;750&gt; &amp; &quot;more&quot;, got 7\u{1}00">Failed: Checkout &gt; Discount of 25% #2
+  features/check out.feature:17
+  ✓ Given these items:
+  ✗ Then the total is £7.50
+      total: wanted &lt;750&gt; &amp; &quot;more&quot;, got 7\u{1}00
+      second line
+      at features/check out.feature:9, in cart.steps.total_is (steps/cart.blood:51)
+  - And it is paid
+  Run it again: haemo test 'features/check out.feature:17'</failure>
+        </testcase>
+        <testcase name="Rule one &gt; Hook" classname="Checkout">
+            <failure message="no: such file">Failed: Checkout &gt; Rule one &gt; Hook
+  features/check out.feature:20
+  ✗ @before hook cart.steps.open
+      no: such file
+      in cart.steps.open (steps/world.blood:3)
+  - Given x
+  Run it again: haemo test 'features/check out.feature:20'</failure>
+        </testcase>
+        <testcase name="Slow" classname="Checkout">
+            <failure message="case timed out after 300 ms">Failed: Checkout &gt; Slow
+  features/check out.feature:24
+  ? Given x
+  case timed out after 300 ms
+  Run it again: haemo test 'features/check out.feature:24'</failure>
+        </testcase>
+        <testcase name="Paying" classname="Checkout">
+            <skipped message="tagged @wip"/>
+        </testcase>
+        <testcase name="Gone" classname="Checkout">
+            <error message="Blood reported no result for this test"/>
+        </testcase>
+    </testsuite>
+</testsuites>

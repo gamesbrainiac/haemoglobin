@@ -1,0 +1,126 @@
+/// The Cucumber JSON report. The format has no specification, so this follows what Cucumber for Java
+/// writes and what report generators read.
+namespace haemo.engine
+
+/// One feature for each feature file, and one element for each case. Background steps are the first
+/// steps of every element.
+pub fn cucumber_report(r: Run) -> str { "${std.json.encode_pretty<std.json.Value>(list([feature_json(f) for f in r.features]))}\n" }
+
+priv fn text_json(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn number_json(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+priv fn list(items: Vec<std.json.Value>) -> std.json.Value { std.json.Value.parse(std.json.encode(items)) ?? .Null }
+
+priv fn feature_json(f: FeatureResult) -> std.json.Value {
+    let id = slug(f.path)
+    let o = std.json.object()
+    o.push("uri", text_json(f.path))
+    o.push("id", text_json(id))
+    o.push("keyword", text_json(f.about.keyword))
+    o.push("name", text_json(f.about.name))
+    o.push("description", text_json(f.about.description))
+    o.push("line", number_json(f.about.line))
+    o.push("tags", tags_json(f.about.tags))
+    o.push("elements", list([element_json(id, f, c) for c in f.cases]))
+    o.finish()
+}
+
+/// Lower case letters and digits, with `-` for everything else.
+priv fn slug(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if c >= 'A' && c <= 'Z' {
+            std.text.push_char(mut out, std.text.Char(c + 32))
+        } else if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            std.text.push_char(mut out, c)
+        } else {
+            out.push("-")
+        }
+    }
+    out
+}
+
+priv fn tags_json(tags: Vec<str>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for t in tags {
+        let o = std.json.object()
+        o.push("name", text_json(t))
+        out.push(o.finish())
+    }
+    list(out)
+}
+
+priv fn element_json(feature_id: str, f: FeatureResult, c: CaseResult) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", text_json("$feature_id;${slug(c.name)};${c.line}"))
+    o.push("keyword", text_json(c.keyword))
+    o.push("type", text_json("scenario"))
+    o.push("name", text_json(c.name))
+    o.push("description", text_json(""))
+    o.push("line", number_json(c.line))
+    o.push("tags", tags_json(c.tags))
+    let before: Vec<std.json.Value> = []
+    let after: Vec<std.json.Value> = []
+    if c.hook is .Some(h) {
+        let x = hook_json(h.function_at, "failed", h.message)
+        if h.phase == "after" { after.push(x) } else { before.push(x) }
+    } else if !c.message.is_empty() && c.status != .Skipped {
+        // Tools work out a scenario's status from its steps and hooks. A failure that belongs to
+        // neither would be lost, and so would a case without a result.
+        after.push(hook_json("${f.path}:${c.line}", "failed", c.message))
+    } else if c.steps.is_empty() {
+        before.push(hook_json("${f.path}:${c.line}", c.status.word(), ""))
+    }
+    if !before.is_empty() { o.push("before", list(before)) }
+    o.push("steps", list([step_json(s) for s in c.steps]))
+    if !after.is_empty() { o.push("after", list(after)) }
+    o.finish()
+}
+
+priv fn hook_json(at: str, status: str, message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("match", match_json(at))
+    o.push("result", result_json(status, message))
+    o.finish()
+}
+
+priv fn match_json(at: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("location", text_json(at))
+    o.finish()
+}
+
+/// Blood gives no time for a step, so there is no duration.
+priv fn result_json(status: str, message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("status", text_json(status))
+    if !message.is_empty() { o.push("error_message", text_json(message)) }
+    o.finish()
+}
+
+priv fn step_json(s: StepResult) -> std.json.Value {
+    let o = std.json.object()
+    o.push("keyword", text_json("${s.keyword} "))
+    o.push("name", text_json(s.text))
+    o.push("line", number_json(s.line))
+    if !s.table.is_empty() {
+        let rows: Vec<std.json.Value> = []
+        for r in s.table {
+            let row = std.json.object()
+            row.push("cells", list([text_json(x) for x in r]))
+            rows.push(row.finish())
+        }
+        o.push("rows", list(rows))
+    }
+    if s.doc is .Some(d) {
+        let doc = std.json.object()
+        doc.push("value", text_json(d))
+        doc.push("line", number_json(s.line + 1))
+        o.push("doc_string", doc.finish())
+    }
+    if !s.function_at.is_empty() { o.push("match", match_json(s.function_at)) }
+    // `pending` is the closest that the format has to not knowing.
+    o.push("result", result_json(if s.status == .Unknown { "pending" } else { s.status.word() }, s.message))
+    o.finish()
+}

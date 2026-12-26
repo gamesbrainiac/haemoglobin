@@ -1,0 +1,233 @@
+/// Runs `haemo test` on an in-memory file system, with a `blood` that says what the test tells it to.
+/// `scripts/e2e-test` and our own features run it with the real one.
+namespace haemo.cli
+
+/// Answers with the text of `answer.json`, and keeps its arguments in `asked.txt`. Without that
+/// answer, it is as if Blood were not installed.
+layer FakeBlood: std.sys.Process needs { std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        std.sys.write_text("asked.txt", "${cmd.program} ${std.text.join(cmd.args, "|")}")?
+        let answer = std.sys.Fs.read_text(ANSWER) ?? fail std.sys.IoError { kind: .NotFound, path: "blood" }
+        std.sys.Output { status: .Code { code: 1 }, stdout: answer, stderr: "", timed_out: false, elapsed_ms: 0 }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { "haemo" }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } {}
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+const ANSWER: str = "answer.json"
+
+/// What every command needs, without the real thing.
+bundle Simulated = { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture, std.sys.Clock.Fixed, FakeBlood }
+
+const TWO_CASES: str = "Feature: f\n  @smoke\n  Scenario: s\n    Given a cart\n  Scenario: t\n    Given a cart\n"
+
+priv fn choice_json(title: str, stop: str, detail: str) -> str {
+    "{\"name\":\"shop.haemo_gen.a.$title\",\"observation\":{\"stop\":\"$stop\",\"detail\":${std.json.encode(detail)}}}"
+}
+
+priv fn answer(choices: Vec<str>, refusals: str) needs { std.sys.Fs } {
+    put(ANSWER, "{\"choices\":[${std.text.join(choices, ",")}],\"exclusions\":[],\"refusals\":[$refusals]}")
+}
+
+/// A project with two cases, both of which pass.
+priv fn put_two_cases() needs { std.sys.Fs } {
+    put_project()
+    put("features/a.feature", TWO_CASES)
+    answer([choice_json("f > s", "Complete", ""), choice_json("f > t", "Complete", "")], "")
+}
+
+test "haemo test writes, runs and reports" {
+    provide { Simulated } {
+        put_two_cases()
+        let r = haemo_run(["test"])
+        assert r.code == 0 && r.err.is_empty()
+        assert r.out == "wrote haemo_gen/a_tests.blood\n✓ f  features/a.feature  2 passed\n\n2 scenarios: 2 passed\n2 steps: 2 passed\n"
+        assert get("asked.txt") == "blood --json|test|--slowest|1000000|haemo_gen/a_tests.blood"
+    }
+}
+
+test "[test-running] A case fails" {
+    provide { Simulated } {
+        put_two_cases()
+        answer([choice_json("f > s", "Complete", ""), choice_json("f > t", "Failed", "blood failure: x\nhaemo:v1:{\"case\":\"features/a.feature:5\",\"at\":\"features/a.feature:6\",\"phase\":\"step\",\"step\":0,\"name\":\"\",\"detail\":\"n: wanted 1, got 2\"}\n")], "")
+        let r = haemo_run(["test"])
+        assert r.code == 1 && r.out.contains("n: wanted 1, got 2") && r.out.contains("Run it again: haemo test features/a.feature:5\n")
+    }
+}
+
+test "[test-running] Missing step stops the run" {
+    provide { Simulated } {
+        put_two_cases()
+        put("features/b.feature", FEATURE_FILE.replace("a cart", "nothing"))
+        let r = haemo_run(["test"])
+        assert r.code == 2 && r.err.contains("/// @given nothing\n")
+        assert get("asked.txt") == "(missing)" && get("haemo_gen/a_tests.blood") == "(missing)"
+    }
+}
+
+test "[test-running] Blood is not installed" {
+    provide { Simulated } {
+        put_project()
+        let r = haemo_run(["test"])
+        assert r.code == 2 && r.err.contains("not on the PATH") && r.err.contains("https://github.com/anomalyco/blood")
+    }
+}
+
+test "[test-running] Locked run" {
+    provide { Simulated } {
+        put_two_cases()
+        assert haemo_run(["test"]).code == 0
+        assert haemo_run(["test", "--locked"]).code == 0
+        std.sys.Fs.remove("asked.txt")?
+        let before = get("haemo_gen/a_tests.blood")
+        put("features/a.feature", TWO_CASES.replace("Scenario: t", "Scenario: u"))
+        let r = haemo_run(["test", "--locked"])
+        assert r.code == 2 && r.err.contains("haemo_gen/a_tests.blood: out of date\n")
+        assert get("haemo_gen/a_tests.blood") == before && get("asked.txt") == "(missing)"
+    }
+}
+
+test "[test-running] Nothing selected" {
+    provide { Simulated } {
+        put_two_cases()
+        let r = haemo_run(["test", "--tags", "@none"])
+        assert r.code == 2 && r.err.contains("no scenario matches this selection") && get("asked.txt") == "(missing)"
+        assert haemo_run(["test", "features/none.feature"]).err.contains("no scenario matches features/none.feature")
+        assert haemo_run(["test", "--tags", "@a or"]).err.starts_with("--tags: error: expected a tag")
+    }
+}
+
+test "only the selected cases are asked for and reported" {
+    provide { Simulated } {
+        put_two_cases()
+        for args in [["test", "--tags", "@smoke"], ["test", "--name", "f > s"], ["test", "./features//a.feature:3", "--verbose"]] {
+            let given: Vec<str> = [a.clone() for a in args]
+            let r = haemo_run(given)
+            assert r.code == 0 && r.out.contains("1 scenario: 1 passed\n")
+            assert get("asked.txt").ends_with("|shop.haemo_gen.a.f > s")
+        }
+    }
+}
+
+test "many names are replaced by whole files, and the other results are dropped" {
+    provide { Simulated } {
+        put_project()
+        let feature = "Feature: f\n"
+        let names: Vec<str> = []
+        for i in 0..400 {
+            feature.push("  @x\n  Scenario: ${"long".repeat(20)} $i\n    Given a cart\n")
+            names.push(choice_json("f > ${"long".repeat(20)} $i", "Complete", ""))
+        }
+        put("features/a.feature", "$feature  Scenario: other\n    Given a cart\n")
+        names.push(choice_json("f > other", "Failed", "not asked for"))
+        answer(names, "")
+        let r = haemo_run(["test", "--tags", "@x"])
+        assert get("asked.txt").ends_with("|haemo_gen/a_tests.blood")
+        assert r.code == 0 && r.out.contains("400 scenarios: 400 passed\n")
+    }
+}
+
+test "[test-running] Case without a result" {
+    provide { Simulated } {
+        put_two_cases()
+        answer([choice_json("f > s", "Complete", "")], "")
+        let r = haemo_run(["test"])
+        assert r.code == 1 && r.out.contains("No result: f > t\n") && r.out.contains("2 scenarios: 1 passed, 1 unknown\n")
+    }
+}
+
+test "[test-running] Unexpected output from Blood" {
+    provide { Simulated } {
+        put_two_cases()
+        put(ANSWER, "{\"choices\":[{\"name\":\"x\",\"observation\":{\"stop\":\"Complete\"}}],\"exclusions\":[],\"refusals\":[]}")
+        let r = haemo_run(["test"])
+        assert r.code == 2 && r.err.contains("`choices[0].observation.detail`") && r.err.contains("Blood 0.0.23")
+        put(ANSWER, "oh no")
+        assert haemo_run(["test"]).err.contains("it is not JSON") && haemo_run(["test"]).err.contains("It said:\noh no")
+    }
+}
+
+test "tests that do not compile stop the command" {
+    provide { Simulated } {
+        put_two_cases()
+        answer([choice_json("f > s", "Complete", "")], "{\"name\":\"shop.haemo_gen.a.f > t\",\"why\":\"[check] rejected\\n --> steps/a.blood:5:1\"}")
+        let r = haemo_run(["test"])
+        assert r.code == 2 && r.err.contains(" --> steps/a.blood:5:1") && !r.out.contains("scenario")
+    }
+}
+
+test "[console-report] Piped output" {
+    provide { Simulated } {
+        put_two_cases()
+        let r = haemo_run(["test"])
+        assert !r.out.contains("\u{1b}") && r.out.contains("✓ f") && r.out.contains("2 passed")
+    }
+}
+
+test "[console-report] Forced colour" {
+    provide { Simulated } {
+        put_two_cases()
+        assert haemo_run(["test", "--color", "always"]).out.contains("\u{1b}[32m✓\u{1b}[0m")
+        assert haemo_run(["test", "--color", "red"]).code == 2
+    }
+}
+
+test "[ci-reports] Two reports in one run" {
+    provide { Simulated } {
+        put_two_cases()
+        let r = haemo_run(["test", "--report", "junit=out/a.xml", "--report", "cucumber-json=out/b/c.json"])
+        assert r.code == 0 && r.out.contains("2 scenarios: 2 passed\n")
+        assert get("out/a.xml").contains("<testsuites") && get("out/b/c.json").contains("\"elements\"")
+        // A run that fails writes them too.
+        answer([], "")
+        assert haemo_run(["test", "--report", "junit=out/a.xml"]).code == 1
+        assert get("out/a.xml").contains("errors=\"2\"")
+    }
+}
+
+test "[ci-reports] Unknown format" {
+    provide { Simulated } {
+        put_two_cases()
+        let r = haemo_run(["test", "--report", "html=x"])
+        assert r.code == 2 && r.err.contains("\"html\"; the formats are junit and cucumber-json") && get("asked.txt") == "(missing)"
+        assert haemo_run(["test", "--report", "junit="]).err.contains("junit needs a path")
+    }
+}
+
+test "[ci-reports] Report cannot be written" {
+    provide { Simulated } {
+        put_two_cases()
+        put("file", "in the way")
+        let r = haemo_run(["test", "--report", "junit=file/a.xml", "--report", "cucumber-json=b.json"])
+        assert r.code == 2 && r.out.contains("2 scenarios: 2 passed\n") && r.err.contains("file/a.xml: error: cannot write this file")
+        assert get("b.json").contains("\"elements\"")
+    }
+}
+
+test "[ci-reports] Saved file is unreadable" {
+    provide { Simulated } {
+        put_two_cases()
+        assert haemo_run(["test"]).err.is_empty() && get(".haemo/.gitignore") == "*\n"
+        let good = get(SAVED)
+        for bad in ["{", "{\"version\":99}"] {
+            put(SAVED, bad)
+            let r = haemo_run(["test"])
+            assert r.code == 0 && r.err.starts_with(".haemo/last-run.json: warning: cannot use the saved results") && r.err.contains("replaced")
+            assert get(SAVED) == good
+        }
+    }
+}
+
+test "paths are relative to the current folder, or to the project" {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("PWD", "/work/shop/features/deep")])?) } {
+        let p = Project { root: "../..", package_name: "", suites: [] }
+        assert read_path(p, "a.feature:3").paths == ["features/deep/a.feature", "a.feature"]
+        assert read_path(p, "../b.feature").paths[0] == "features/b.feature"
+        assert read_path(p, "/work/shop/features/b.feature").paths[0] == "features/b.feature"
+        assert read_path(p, "features/b.feature:12").paths[1] == "features/b.feature"
+        assert read_path(p, "features/b.feature:12").line == .Some(12)
+    }
+}

@@ -1,0 +1,99 @@
+/// Compares the reports with the files in testdata/reports.
+namespace haemo.engine
+
+/// Whether `got` is the expected report. If not, it is written next to it to look at.
+priv fn is_expected(name: str, got: str) -> bool needs { std.sys.Fs } {
+    let path = "testdata/reports/$name"
+    if (std.sys.Fs.read_text(path) ?? "") == got { return true }
+    std.sys.write_text("$path.new", got) ?? ()
+    false
+}
+
+const PLAIN: Paint = Paint { on: false }
+
+test "[console-report] Failed case" {
+    provide { std.sys.Host } {
+        let text = console_report(sample_run(), false, PLAIN)
+        assert is_expected("console.txt", text)
+        for part in ["  ✓ Given these items:\n", "  ✗ Then the total is £7.50\n", "wanted <750>", "  - And it is paid\n", "at features/check out.feature:9, in cart.steps.total_is (steps/cart.blood:51)"] {
+            assert text.contains(part)
+        }
+    }
+}
+
+test "[console-report] Verbose report" {
+    provide { std.sys.Host } {
+        let text = console_report(sample_run(), true, PLAIN)
+        assert is_expected("console-verbose.txt", text)
+        assert text.contains("  ✓ Adding an item\n      ✓ Given an empty cart\n      ✓ When I add a \"tea\" costing £3.00\n")
+    }
+}
+
+test "[console-report] Passing run is short" {
+    let r = sample_run()
+    r.features.truncate(1)
+    assert console_report(r, false, PLAIN) == "✓ Cart  features/cart.feature  1 passed\n\n1 scenario: 1 passed\n2 steps: 2 passed\n"
+}
+
+test "[console-report] Skipped cases" {
+    let r = sample_run()
+    assert console_report(r, false, PLAIN).contains("6 scenarios: 1 passed, 3 failed, 1 unknown, 1 skipped\n")
+    assert console_report(r, true, PLAIN).contains("  - Paying  skipped: tagged @wip\n")
+}
+
+test "[console-report] Rerun an outline row" {
+    let r = sample_run()
+    let f = r.features[1].clone()
+    // The path has a space, so the shell needs quotes.
+    assert console_report(r, false, PLAIN).contains("  Run it again: haemo test 'features/check out.feature:17'\n")
+    f.suite = "api"
+    f.path = "features/a.feature"
+    assert rerun_command(f, f.cases[0]) == "haemo test --suite api features/a.feature:17"
+    f.path = "it's"
+    assert rerun_command(f, f.cases[0]).ends_with(r"'it'\''s:17'")
+}
+
+test "colour repeats what the text says" {
+    let r = sample_run()
+    let text = console_report(r, true, Paint { on: true })
+    assert text.contains("\u{1b}[31m✗\u{1b}[0m Then")
+    for code in ["1", "2", "31", "32", "33", "36", "0"] { text = text.replace("\u{1b}[${code}m", "") }
+    assert text == console_report(r, true, PLAIN)
+}
+
+test "colour is chosen by the option, then by NO_COLOR, then by the terminal" {
+    assert choose_paint("auto", "", true).on && !choose_paint("auto", "", false).on && !choose_paint("auto", "1", true).on
+    assert choose_paint("always", "1", false).on && !choose_paint("never", "", true).on
+}
+
+test "[ci-reports] Failure in JUnit" {
+    provide { std.sys.Host } {
+        let text = junit_report(sample_run())
+        assert is_expected("junit.xml", text)
+        for part in ["✗ Then the total is £7.50", "features/check out.feature:9", "wanted &lt;750&gt;", "got 7"] { assert text.contains(part) }
+    }
+}
+
+test "[ci-reports] Unsafe characters in JUnit" {
+    assert escape_xml("<a & \"b\"> ]]>\u{1}\u{1b}\n\té😀", false) == "&lt;a &amp; &quot;b&quot;&gt; ]]&gt;\\u{1}\\u{1b}\n\té😀"
+    assert escape_xml("a\nb\r\u{fffe}", true) == "a&#10;b&#13;\\u{fffe}"
+    assert junit_report(sample_run()).contains("got 7\\u{1}00")
+}
+
+test "[ci-reports] No invented durations" {
+    let text = junit_report(sample_run())
+    assert text.contains("<testcase name=\"Adding an item\" classname=\"Cart\" time=\"1.234\"/>") && text.contains(" time=\"0.020\">")
+    assert text.contains("<testcase name=\"Paying\" classname=\"Checkout\">")
+    assert text.split(" time=").len() == 3
+}
+
+test "[ci-reports] Steps in Cucumber JSON" {
+    provide { std.sys.Host } {
+        let text = cucumber_report(sample_run())
+        assert is_expected("cucumber.json", text)
+        let steps = std.json.Value.parse(text)?.at(1)?.get("elements")?.at(0)?.get("steps")?
+        let results = [steps.at(i)?.get("result")? for i in 0..3]
+        assert [r.get("status")?.as_str() ?? "" for r in results] == ["passed", "failed", "skipped"]
+        assert (results[1].get("error_message")?.as_str() ?? "").starts_with("total: wanted <750>")
+    }
+}

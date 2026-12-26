@@ -5,14 +5,7 @@ priv fn generate(o: SuiteOptions) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     let p = load_project(o.suite)?
     let c = find_changes(p)?
     print_issues(c.warnings)
-    for w in c.writes {
-        write_file(p, w.path, w.text)?
-        say("wrote ${w.path}")
-    }
-    for path in c.orphans {
-        try { std.sys.Fs.remove(p.path(path))? } catch { std.sys.IoError { kind, .. } => fail stop(path, "cannot delete this file: ${io_message(kind)}") }
-        say("deleted $path")
-    }
+    apply_changes(p, c)?
     let same = c.planned - c.writes.len()
     say("${count(c.planned, "generated file")}: ${c.writes.len()} written, $same unchanged, ${c.orphans.len()} deleted")
     0

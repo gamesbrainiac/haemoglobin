@@ -1,0 +1,44 @@
+namespace haemo.engine
+
+priv fn recorded(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("testdata/blood-output/$name.json")?
+}
+
+test "every recorded output can be read" {
+    provide { std.sys.Host } {
+        let all = read_test_output(recorded("outcomes")?)?
+        assert all.results.len() == 16 && all.skipped.len() == 1 && all.refused.is_empty()
+        assert !all.results.any({ r => r.elapsed_ms.is_none() })
+        assert all.results.any({ r => r.stop == "Timeout" && r.detail == "case timed out after 300 ms" })
+        assert all.skipped[0].why == "tagged @skip"
+
+        let cached = read_test_output(recorded("cached")?)?
+        assert cached.results.len() == 1 && cached.results[0].stop == "Complete" && cached.results[0].elapsed_ms.is_none()
+        let none = read_test_output(recorded("no-match")?)?
+        assert none.results.is_empty() && none.refused[0].why == "unknown test target"
+        let step = read_test_output(recorded("step-does-not-compile")?)?
+        assert step.results.len() == 1 && step.refused.len() == 1
+        let generated = read_test_output(recorded("generated-does-not-compile")?)?
+        assert generated.results.is_empty() && generated.refused[0].name == "request"
+    }
+}
+
+priv fn problem_with(json: str) -> str {
+    if (try read_test_output(json)) is .Err(e) { "$e" } else { "" }
+}
+
+test "a missing field is named" {
+    assert problem_with("nonsense") == "cannot read the output of `blood --json test`: it is not JSON. This version of haemo supports Blood 0.0.23"
+    assert problem_with("{\"exclusions\":[],\"refusals\":[]}").contains("the field `choices` is missing")
+    assert problem_with("{\"choices\":[{\"name\":\"a\",\"observation\":{\"stop\":\"x\"}}],\"exclusions\":[],\"refusals\":[]}").contains("`choices[0].observation.detail`")
+    assert problem_with("{\"choices\":[{\"name\":1}],\"exclusions\":[],\"refusals\":[]}").contains("`choices[0].name`")
+    assert problem_with("{\"choices\":{},\"exclusions\":[],\"refusals\":[]}").contains("`choices`")
+    assert problem_with("{\"choices\":[],\"exclusions\":[],\"refusals\":[],\"slowest\":[{\"name\":\"a\"}]}").contains("`slowest[0].elapsed_ms`")
+    assert problem_with("{\"choices\":[],\"exclusions\":[],\"refusals\":[],\"new\":1}").is_empty()
+}
+
+test "the supported version is the pinned one" {
+    provide { std.sys.Host } {
+        assert std.sys.Fs.read_text("workspace.blood")?.contains("toolchain: \"$BLOOD_VERSION\"")
+    }
+}

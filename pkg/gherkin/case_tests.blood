@@ -66,3 +66,11 @@ test "an unknown placeholder in a table is an error but not in a doc string" {
     assert (try cases_of(source.replace("ARG", "      | <no> |"))).is_err()
     assert cases_of(source.replace("ARG", "      \"\"\"\n      <html>\n      \"\"\""))?.len() == 1
 }
+
+test "a case knows its keyword and the lines of its scenario" {
+    let source = "Feature: f\n  @a\n  Scenario: one\n    Given x\n      \"\"\"\n      a\n      b\n      \"\"\"\n\n  Scenario Outline: two\n    Given <n>\n    Examples:\n      | n |\n      | 1 |\n      | 2 |\n"
+    let cases = expand(parse(source)?)?
+    assert cases.len() == 3
+    assert cases[0].keyword == "Scenario" && cases[0].first_line == 2 && cases[0].last_line == 8
+    assert cases[1].keyword == "Scenario Outline" && cases[1].first_line == 10 && cases[2].last_line == 15
+}

@@ -713,9 +713,11 @@ Log:
 - 2026-12-26T17:00:29Z opus-1: done
 
 ### P3R-101 Record real `blood --json test` output as fixtures: pass, step failure, hook…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-701
 group: phase-3-reporting
+updated: 2026-12-26T17:17:58Z
 x-model: sonnet
 x-openspec: phase-3-reporting#1.1
 
@@ -723,10 +725,16 @@ Record real `blood --json test` output as fixtures: pass, step failure, hook fai
 
 verify: each fixture has a note on how to record it again
 
+Log:
+- 2026-12-26T17:10:31Z opus-1: claimed
+- 2026-12-26T17:17:58Z opus-1: done
+
 ### P3R-102 Define the result model
-status: ready
+status: done
+agent: opus-1
 depends: P2G-701
 group: phase-3-reporting
+updated: 2026-12-26T17:20:19Z
 x-model: sonnet
 x-openspec: phase-3-reporting#1.2
 
@@ -734,10 +742,16 @@ Define the result model (`Run`, `Feature`, `Case`, `Step`, statuses and totals) 
 
 verify: unit tests cover totals and the overall status
 
+Log:
+- 2026-12-26T17:20:19Z opus-1: claimed
+- 2026-12-26T17:20:19Z opus-1: done
+
 ### P3R-103 Decode Blood's JSON in one module
-status: ready
+status: done
+agent: opus-1
 depends: P3R-101
 group: phase-3-reporting
+updated: 2026-12-26T17:20:19Z
 x-model: sonnet
 x-openspec: phase-3-reporting#1.3
 
@@ -745,10 +759,16 @@ Decode Blood's JSON in one module. Cover "Unexpected output from Blood"
 
 verify: every fixture decodes
 
+Log:
+- 2026-12-26T17:20:19Z opus-1: claimed
+- 2026-12-26T17:20:19Z opus-1: done
+
 ### P3R-104 Join decoded results to the plan
-status: ready
+status: done
+agent: opus-1
 depends: P3R-102, P3R-103
 group: phase-3-reporting
+updated: 2026-12-26T17:20:20Z
 x-model: opus
 x-openspec: phase-3-reporting#1.4
 
@@ -756,10 +776,16 @@ Join decoded results to the plan. Cover the remaining "Reading results" scenario
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:20:19Z opus-1: claimed
+- 2026-12-26T17:20:20Z opus-1: done
+
 ### P3R-201 Select cases by tag, name, path and line, as a pure function over the plan
-status: ready
+status: done
+agent: opus-1
 depends: P2G-701
 group: phase-3-reporting
+updated: 2026-12-26T17:20:20Z
 x-model: sonnet
 x-openspec: phase-3-reporting#2.1
 
@@ -767,10 +793,16 @@ Select cases by tag, name, path and line, as a pure function over the plan. Cove
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:20:20Z opus-1: claimed
+- 2026-12-26T17:20:20Z opus-1: done
+
 ### P3R-202 Start `blood test` for a list of titles or files, and capture its output
-status: ready
+status: done
+agent: opus-1
 depends: P2G-701
 group: phase-3-reporting
+updated: 2026-12-26T17:22:39Z
 x-model: sonnet
 x-openspec: phase-3-reporting#2.2
 
@@ -778,10 +810,16 @@ Start `blood test` for a list of titles or files, and capture its output. Cover 
 
 verify: tests with a fake `blood` pass, including the fallback to whole files
 
+Log:
+- 2026-12-26T17:22:38Z opus-1: claimed
+- 2026-12-26T17:22:39Z opus-1: done
+
 ### P3R-203 Add `haemo test` with `--locked`, using a plain list of results until 3.1 is…
-status: ready
+status: done
+agent: opus-1
 depends: P3R-104, P3R-201, P3R-202
 group: phase-3-reporting
+updated: 2026-12-26T17:22:39Z
 x-model: sonnet
 x-openspec: phase-3-reporting#2.3
 
@@ -789,10 +827,16 @@ Add `haemo test` with `--locked`, using a plain list of results until 3.1 is joi
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:22:39Z opus-1: claimed
+- 2026-12-26T17:22:39Z opus-1: done
+
 ### P3R-301 Render the console report from the result model
-status: ready
+status: done
+agent: opus-1
 depends: P3R-102
 group: phase-3-reporting
+updated: 2026-12-26T17:20:20Z
 x-model: sonnet
 x-openspec: phase-3-reporting#3.1
 
@@ -800,10 +844,16 @@ Render the console report from the result model. Cover "Results by scenario and 
 
 verify: golden files match
 
+Log:
+- 2026-12-26T17:20:20Z opus-1: claimed
+- 2026-12-26T17:20:20Z opus-1: done
+
 ### P3R-302 Add colour handling in its own file
-status: ready
+status: done
+agent: opus-1
 depends: P3R-301
 group: phase-3-reporting
+updated: 2026-12-26T17:20:20Z
 x-model: haiku
 x-openspec: phase-3-reporting#3.2
 
@@ -811,10 +861,16 @@ Add colour handling in its own file. Cover "Terminal output"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:20:20Z opus-1: claimed
+- 2026-12-26T17:20:20Z opus-1: done
+
 ### P3R-401 Render JUnit XML
-status: ready
+status: done
+agent: opus-1
 depends: P3R-102
 group: phase-3-reporting
+updated: 2026-12-26T17:20:21Z
 x-model: sonnet
 x-openspec: phase-3-reporting#4.1
 
@@ -822,10 +878,16 @@ Render JUnit XML. Cover "JUnit XML"
 
 verify: golden files match and pass a JUnit schema check
 
+Log:
+- 2026-12-26T17:20:20Z opus-1: claimed
+- 2026-12-26T17:20:21Z opus-1: done
+
 ### P3R-402 Render Cucumber JSON
-status: ready
+status: done
+agent: opus-1
 depends: P3R-102
 group: phase-3-reporting
+updated: 2026-12-26T17:22:39Z
 x-model: sonnet
 x-openspec: phase-3-reporting#4.2
 
@@ -833,10 +895,16 @@ Render Cucumber JSON. Cover "Cucumber JSON"
 
 verify: golden files match, and a common Cucumber report generator reads the file with the right totals
 
+Log:
+- 2026-12-26T17:22:39Z opus-1: claimed
+- 2026-12-26T17:22:39Z opus-1: done
+
 ### P3R-403 Read, merge and write saved results
-status: ready
+status: done
+agent: opus-1
 depends: P3R-102
 group: phase-3-reporting
+updated: 2026-12-26T17:22:40Z
 x-model: sonnet
 x-openspec: phase-3-reporting#4.3
 
@@ -844,10 +912,16 @@ Read, merge and write saved results. Cover "Saved results"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:22:39Z opus-1: claimed
+- 2026-12-26T17:22:40Z opus-1: done
+
 ### P3R-501 Connect the console report, `--report` and saved results to `haemo test`
-status: ready
+status: done
+agent: opus-1
 depends: P3R-203, P3R-302, P3R-401, P3R-402, P3R-403
 group: phase-3-reporting
+updated: 2026-12-26T17:22:40Z
 x-model: sonnet
 x-openspec: phase-3-reporting#5.1
 
@@ -855,10 +929,16 @@ Connect the console report, `--report` and saved results to `haemo test`. Cover 
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:22:40Z opus-1: claimed
+- 2026-12-26T17:22:40Z opus-1: done
+
 ### P3R-502 Write steps for our own features: a temporary project, running `haemo`, and…
-status: ready
+status: done
+agent: opus-1
 depends: P3R-501
 group: phase-3-reporting
+updated: 2026-12-26T17:25:22Z
 x-model: sonnet
 x-openspec: phase-3-reporting#5.2
 
@@ -866,10 +946,16 @@ Write steps for our own features: a temporary project, running `haemo`, and chec
 
 verify: `haemo test` passes in the repository root
 
+Log:
+- 2026-12-26T17:22:40Z opus-1: claimed
+- 2026-12-26T17:25:22Z opus-1: done
+
 ### P3R-503 Write our own features for `haemo test`: selection, failures and reports
-status: ready
+status: done
+agent: opus-1
 depends: P3R-502
 group: phase-3-reporting
+updated: 2026-12-26T17:25:23Z
 x-model: haiku
 x-openspec: phase-3-reporting#5.3
 
@@ -877,16 +963,26 @@ Write our own features for `haemo test`: selection, failures and reports
 
 verify: `haemo test` passes
 
+Log:
+- 2026-12-26T17:25:22Z opus-1: claimed
+- 2026-12-26T17:25:23Z opus-1: done
+
 ### P3R-601 Add our own features to `scripts/verify`, and time `haemo test` on 500…
-status: ready
+status: done
+agent: opus-1
 depends: P3R-503
 group: phase-3-reporting
+updated: 2026-12-26T17:27:33Z
 x-model: sonnet
 x-openspec: phase-3-reporting#6.1
 
 Add our own features to `scripts/verify`, and time `haemo test` on 500 generated cases to find any slow part of our own
 
 verify: `scripts/verify` exits 0 with trace set to this change, and the timing is recorded in `docs/blood-findings.md`
+
+Log:
+- 2026-12-26T17:25:23Z opus-1: claimed
+- 2026-12-26T17:27:33Z opus-1: done
 
 ### P4E-101 Parse and check generators from example cells
 status: ready

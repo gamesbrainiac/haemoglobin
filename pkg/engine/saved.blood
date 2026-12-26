@@ -1,0 +1,73 @@
+/// The results that are kept between runs, for tools that show them later.
+namespace haemo.engine
+
+/// The version of the file's format. A change that older readers would get wrong needs a new number.
+const SAVED_VERSION: u64 = 1
+
+@derive(std.Json)
+struct SavedRun {
+    version: u64
+    features: Vec<FeatureResult>
+}
+
+/// Why a saved file cannot be used.
+@derive(Eq, Show)
+pub struct Unreadable { pub why: str }
+
+/// Reads the text that `write_saved` made.
+pub fn read_saved(text: str) -> Vec<FeatureResult> fails { Unreadable } {
+    // The version is read first, because anything else may be different in another one.
+    let version = saved_version(text) ?? fail Unreadable { why: "it is damaged" }
+    if version != SAVED_VERSION { fail Unreadable { why: "it has format version $version, and this haemo reads version $SAVED_VERSION" } }
+    let saved = try { std.json.decode<SavedRun>(text)? } catch { std.json.Bad { .. } => fail Unreadable { why: "it is damaged" } }
+    saved.features.clone()
+}
+
+priv fn saved_version(text: str) -> Option<u64> {
+    let .Ok(v) = (try std.json.Value.parse(text)) else { return .None }
+    let .Some(x) = v.get_view("version") else { return .None }
+    x.as_u64()
+}
+
+pub fn write_saved(features: Vec<FeatureResult>) -> str {
+    "${std.json.encode(SavedRun { version: SAVED_VERSION, features: features.clone() })}\n"
+}
+
+/// `old` with the results of `run` in the place of what they replace.
+///
+/// Cases that the plans no longer have are dropped. If `some_suites`, the plans are not those of the
+/// whole project, so features of other suites are kept.
+pub fn merge_saved(plans: Vec<SuitePlan>, old: Vec<FeatureResult>, run: Run, some_suites: bool) -> Vec<FeatureResult> {
+    let out: Vec<FeatureResult> = []
+    for p in plans {
+        for f in p.plan.files {
+            let recent = cases_of(run.features, p.suite.name, f.feature)
+            let earlier = cases_of(old, p.suite.name, f.feature)
+            let cases: Vec<CaseResult> = []
+            for planned in f.cases {
+                let name = short_title(planned)
+                if find_case(recent, name) is .Some(c) {
+                    cases.push(c)
+                } else if find_case(earlier, name) is .Some(c) {
+                    cases.push(c)
+                }
+            }
+            if cases.is_empty() { continue }
+            out.push(FeatureResult { suite: p.suite.name.clone(), path: f.feature.clone(), about: f.about.clone(), cases })
+        }
+    }
+    if some_suites {
+        for f in old { if !plans.any({ p => p.suite.name == f.suite }) { out.push(f.clone()) } }
+    }
+    out
+}
+
+priv fn cases_of(all: Vec<FeatureResult>, suite: str, path: str) -> Vec<CaseResult> {
+    for f in all { if f.suite == suite && f.path == path { return f.cases.clone() } }
+    []
+}
+
+priv fn find_case(cases: Vec<CaseResult>, name: str) -> Option<CaseResult> {
+    for c in cases { if c.name == name { return .Some(c.clone()) } }
+    .None
+}

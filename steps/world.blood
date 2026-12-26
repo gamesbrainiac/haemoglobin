@@ -1,0 +1,16 @@
+/// What our own scenarios remember, and the project that each of them gets.
+namespace acceptance.steps
+
+/// @world
+pub struct World {
+    /// The folder of the project, which only this scenario uses.
+    pub project: str
+    pub code: u8
+    pub out: str
+    pub err: str
+}
+
+pub fn World.new() -> World { World { project: "", code: 0, out: "", err: "" } }
+
+/// Where `scripts/haemo` puts the command that is tested.
+const HAEMO: str = ".haemo/bin/haemo"

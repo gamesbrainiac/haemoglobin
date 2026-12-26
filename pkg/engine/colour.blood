@@ -1,0 +1,33 @@
+/// Terminal colours. Colour only ever repeats what the text says already.
+namespace haemo.engine
+
+/// Whether to write colour codes.
+@derive(Copy, Eq, Show)
+pub struct Paint { pub on: bool }
+
+priv fn Paint.wrap(p: Paint, code: str, text: str) -> str {
+    if p.on && !text.is_empty() { "\u{1b}[${code}m$text\u{1b}[0m" } else { text.clone() }
+}
+
+pub fn Paint.strong(p: Paint, text: str) -> str { p.wrap("1", text) }
+
+pub fn Paint.faint(p: Paint, text: str) -> str { p.wrap("2", text) }
+
+/// `text` in the colour of `s`.
+pub fn Paint.status(p: Paint, s: Status, text: str) -> str {
+    let code = match s {
+        .Passed => "32",
+        .Failed => "31",
+        .Skipped => "36",
+        .Unknown => "33",
+    }
+    p.wrap(code, text)
+}
+
+/// What the person asked for, and what is known about the output.
+///
+/// `choice` is `always`, `never` or `auto`. Asking for colours by name counts for more than
+/// `NO_COLOR`, which is a wish for all programs at once.
+pub fn choose_paint(choice: str, no_color: str, terminal: bool) -> Paint {
+    Paint { on: choice == "always" || (choice != "never" && no_color.is_empty() && terminal) }
+}

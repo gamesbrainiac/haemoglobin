@@ -1,0 +1,89 @@
+/// The JUnit XML report, as Jenkins, GitLab and others read it.
+namespace haemo.engine
+
+/// One suite for each feature and one test case for each case. A case without a result is an error.
+pub fn junit_report(r: Run) -> str {
+    let l = Lines.new()
+    let all = r.case_totals()
+    l.add("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+    l.open("<testsuites name=\"haemo\" tests=\"${all.all()}\" failures=\"${all.failed}\" errors=\"${all.unknown}\">")
+    for f in r.features {
+        let t = f.totals()
+        let counts = "tests=\"${t.all()}\" failures=\"${t.failed}\" errors=\"${t.unknown}\" skipped=\"${t.skipped}\""
+        l.open("<testsuite name=${attribute(f.about.name)} $counts file=${attribute(f.path)}>")
+        for c in f.cases { write_test_case(mut l, f, c) }
+        l.close("</testsuite>")
+    }
+    l.close("</testsuites>")
+    l.text
+}
+
+priv fn write_test_case(mut l: Lines, f: FeatureResult, c: CaseResult) {
+    // Without a time from Blood there is no time here either.
+    let time = if c.elapsed_ms is .Some(ms) { " time=\"${seconds(ms)}\"" } else { "" }
+    let start = "<testcase name=${attribute(c.name)} classname=${attribute(f.about.name)}$time"
+    if c.status == .Passed {
+        l.add("$start/>")
+        return
+    }
+    l.open("$start>")
+    match c.status {
+        .Skipped => { l.add("<skipped message=${attribute(c.message)}/>") },
+        .Unknown => { l.add("<error message=${attribute(c.message)}/>") },
+        _ => {
+            let why = failure_summary(c)
+            l.add("<failure message=${attribute(first_line(why))}>${escape_xml(failure_text(f, c), false)}</failure>")
+        },
+    }
+    l.close("</testcase>")
+}
+
+/// `1.234` for 1234 milliseconds.
+priv fn seconds(ms: u64) -> str {
+    let rest = "${ms % 1000}"
+    "${ms / 1000}.${"0".repeat(3 - rest.len())}$rest"
+}
+
+priv fn first_line(text: str) -> str { text.split("\n")[0].clone() }
+
+/// The message of what failed, whichever part of the case that is.
+priv fn failure_summary(c: CaseResult) -> str {
+    for s in c.steps { if s.status == .Failed { return s.message.clone() } }
+    if c.hook is .Some(h) { return h.message.clone() }
+    c.message.clone()
+}
+
+/// The failure as the console shows it, without colour.
+priv fn failure_text(f: FeatureResult, c: CaseResult) -> str {
+    let l = Lines.new()
+    write_failed_case(mut l, f, c, Paint { on: false })
+    l.text.trim().clone()
+}
+
+priv fn attribute(text: str) -> str { "\"${escape_xml(text, true)}\"" }
+
+/// XML has no way to write most control characters, so they are shown as `\u{1b}`.
+priv fn escape_xml(text: str, in_attribute: bool) -> str {
+    let out = std.text.Builder.new()
+    for c in text.chars() {
+        if c == '&' {
+            out.push_str("&amp;")
+        } else if c == '<' {
+            out.push_str("&lt;")
+        } else if c == '>' {
+            out.push_str("&gt;")
+        } else if c == '"' {
+            out.push_str("&quot;")
+        } else if c == '\r' || (in_attribute && (c == '\n' || c == '\t')) {
+            // A parser would turn these into something else.
+            out.push_str("&#${c.to_u64()};")
+        } else if (c < ' ' && c != '\n' && c != '\t') || c == 0xFFFE || c == 0xFFFF {
+            out.push_str("\\u{")
+            out.push_str(hex(c))
+            out.push_str("}")
+        } else {
+            out.push_char(c)
+        }
+    }
+    out.finish()
+}

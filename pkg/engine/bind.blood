@@ -1,10 +1,21 @@
 /// Joins the steps of every case to the functions that run them.
 namespace haemo.engine
 
+/// What a feature file says about its feature as a whole.
+@derive(Eq, Show, std.Json)
+pub struct FeatureInfo {
+    pub keyword: str
+    pub name: str
+    pub description: str
+    pub line: u64
+    pub tags: Vec<str>
+}
+
 /// The cases of one feature file.
 @derive(Eq, Show)
 pub struct FeatureCases {
     pub path: str
+    pub about: FeatureInfo
     pub cases: Vec<haemo.gherkin.Case>
 }
 

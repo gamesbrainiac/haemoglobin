@@ -1,0 +1,85 @@
+namespace haemo.engine
+
+priv fn sample_step(keyword: str, text: str, line: u64, status: Status, message: str) -> StepResult {
+    StepResult {
+        keyword: keyword.clone(),
+        text: text.clone(),
+        line,
+        table: [],
+        doc: .None,
+        status,
+        message: message.clone(),
+        function: "cart.steps.total_is",
+        function_at: "steps/cart.blood:51",
+    }
+}
+
+priv fn sample_case(name: str, line: u64, status: Status, steps: Vec<StepResult>) -> CaseResult {
+    CaseResult {
+        name: name.clone(),
+        keyword: "Scenario",
+        line,
+        tags: [],
+        status,
+        message: "",
+        hook: .None,
+        steps: steps.clone(),
+        elapsed_ms: .None,
+        ran_at: 1000,
+    }
+}
+
+/// A run for the tests of the reports. It has one case of every kind.
+priv fn sample_run() -> Run {
+    let passed = sample_case("Adding an item", 9, .Passed, [
+        sample_step("Given", "an empty cart", 5, .Passed, ""),
+        sample_step("When", "I add a \"tea\" costing £3.00", 10, .Passed, ""),
+    ])
+    passed.steps[0].table = [["item", "price"], ["tea", "£3.00"]]
+    passed.steps[1].doc = .Some("two\nlines")
+    passed.tags = ["@smoke"]
+    passed.elapsed_ms = .Some(1234)
+    let failed = sample_case("Discount of 25% #2", 17, .Failed, [
+        sample_step("Given", "these items:", 5, .Passed, ""),
+        sample_step("Then", "the total is £7.50", 9, .Failed, "total: wanted <750> & \"more\", got 7\u{1}00\nsecond line"),
+        sample_step("And", "it is paid", 10, .Skipped, ""),
+    ])
+    failed.keyword = "Scenario Outline"
+    failed.elapsed_ms = .Some(20)
+    let hook = sample_case("Rule one > Hook", 20, .Failed, [sample_step("Given", "x", 21, .Skipped, "")])
+    hook.hook = .Some(HookFailure { phase: "before", function: "cart.steps.open", function_at: "steps/world.blood:3", message: "no: such file" })
+    let lost = sample_case("Slow", 24, .Failed, [sample_step("Given", "x", 25, .Unknown, "")])
+    lost.message = "case timed out after 300 ms"
+    let skipped = sample_case("Paying", 28, .Skipped, [sample_step("Given", "x", 29, .Skipped, "")])
+    skipped.message = "tagged @wip"
+    let unknown = sample_case("Gone", 32, .Unknown, [sample_step("Given", "x", 33, .Unknown, "")])
+    unknown.message = "Blood reported no result for this test"
+    let about = FeatureInfo { keyword: "Feature", name: "Cart", description: "Shoppers collect items.", line: 2, tags: ["@shop"] }
+    let other = about.clone()
+    other.name = "Checkout"
+    Run { features: [
+        FeatureResult { suite: "", path: "features/cart.feature", about, cases: [passed] },
+        FeatureResult { suite: "", path: "features/check out.feature", about: other, cases: [failed, hook, lost, skipped, unknown] },
+    ] }
+}
+
+test "totals count every case and step" {
+    let r = sample_run()
+    let t = r.case_totals()
+    assert t == Totals { passed: 1, failed: 3, skipped: 1, unknown: 1 }
+    assert t.all() == 6 && "$t" == "1 passed, 3 failed, 1 unknown, 1 skipped"
+    assert r.step_totals() == Totals { passed: 3, failed: 1, skipped: 3, unknown: 2 }
+}
+
+test "the worst status decides that of the run" {
+    let t = Totals.new()
+    assert t.status() == .Passed && "$t" == "0 passed"
+    t.add(.Skipped)
+    assert t.status() == .Skipped
+    t.add(.Passed)
+    assert t.status() == .Passed
+    t.add(.Unknown)
+    assert t.status() == .Unknown
+    t.add(.Failed)
+    assert t.status() == .Failed
+}

@@ -1,0 +1,129 @@
+/// Joins recorded output of Blood to the plan of the project it was recorded from.
+namespace haemo.engine
+
+const OUTCOMES: str = "testdata/projects/outcomes"
+
+priv fn outcomes_plan() -> Vec<SuitePlan> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Issue } {
+    let feature = "features/deep/outcome-list.feature"
+    let suite = read_settings("haemo.toml", std.sys.Fs.read_text("$OUTCOMES/haemo.toml")?)?[0].clone()
+    let plan = plan_suite(
+        suite, "outcomes",
+        [SourceFile { path: feature.clone(), text: std.sys.Fs.read_text("$OUTCOMES/$feature")? }],
+        [SourceFile { path: "steps/steps.blood", text: std.sys.Fs.read_text("$OUTCOMES/steps/steps.blood")? }],
+    )
+    [SuitePlan { suite, plan }]
+}
+
+const EVERYTHING: Selection = Selection { tags: .Always, name: "", paths: [] }
+
+priv fn outcomes_run() -> Run needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Issue, NothingSelected, UnexpectedOutput } {
+    let plans = outcomes_plan()?
+    join_results(plans, select_cases(plans, EVERYTHING)?, read_test_output(recorded("outcomes")?)?, 5)
+}
+
+priv fn case_named(r: Run, name: str) -> CaseResult {
+    for f in r.features { for c in f.cases { if c.name == name { return c.clone() } } }
+    sample_case("missing: $name", 0, .Unknown, [])
+}
+
+priv fn statuses(c: CaseResult) -> Vec<Status> { [s.status for s in c.steps] }
+
+test "every recorded test is joined to its case" {
+    provide { std.sys.Host } {
+        let r = outcomes_run()?
+        assert r.case_totals() == Totals { passed: 4, failed: 12, skipped: 1, unknown: 0 }
+        let first = r.features[0].cases[0].clone()
+        assert first.name == "After hooks run" && first.line == 3 && first.ran_at == 5 && first.elapsed_ms.is_some()
+        assert statuses(case_named(r, "One item")) == [.Passed, .Passed]
+        let skipped = case_named(r, "Skipped")
+        assert skipped.status == .Skipped && skipped.message == "tagged @skip" && statuses(skipped) == [.Skipped]
+    }
+}
+
+test "[test-running] Steps around a failure" {
+    provide { std.sys.Host } {
+        let c = case_named(outcomes_run()?, "After hooks run")
+        assert c.status == .Failed && statuses(c) == [.Passed, .Failed, .Skipped]
+        assert c.steps[1].message == "n: wanted 1, got 3"
+        assert c.steps[1].function == "outcomes.steps.check_or_read" && c.steps[1].function_at.starts_with("steps/steps.blood:")
+    }
+}
+
+test "[test-running] Hook failure" {
+    provide { std.sys.Host } {
+        let r = outcomes_run()?
+        let before = case_named(r, "Before fails")
+        assert before.status == .Failed && statuses(before) == [.Skipped]
+        let .Some(h) = before.hook else { return std.test.fail_msg("no hook") }
+        assert h.phase == "before" && h.function == "outcomes.steps.bad_before" && h.message == "Broken { why: before }"
+        assert h.function_at.starts_with("steps/steps.blood:")
+        // An `@after` hook runs once the steps have passed.
+        let after = case_named(r, "After fails")
+        assert after.status == .Failed && after.hook.is_some() && statuses(after) == [.Passed, .Passed]
+    }
+}
+
+test "[test-running] Trap in a step" {
+    provide { std.sys.Host } {
+        let r = outcomes_run()?
+        let c = case_named(r, "Trap")
+        assert c.status == .Failed && statuses(c) == [.Passed, .Failed, .Skipped]
+        assert c.steps[1].message == "division_by_zero in outcomes:outcomes.steps.divide at outcomes/steps/steps.blood:82"
+        let bare = case_named(r, "Bare assert")
+        assert statuses(bare) == [.Passed, .Failed, .Skipped]
+        assert bare.steps[1].message == "assert failed in outcomes:outcomes.steps.assert_false (outcomes/steps/steps.blood:85)\n1 != 99"
+    }
+}
+
+test "[test-running] Failure that cannot be placed" {
+    provide { std.sys.Host } {
+        let r = outcomes_run()?
+        let twice = case_named(r, "Trap in a step used twice")
+        assert twice.status == .Failed && statuses(twice) == [.Unknown, .Unknown]
+        assert twice.message.starts_with("division_by_zero in outcomes:outcomes.steps.divide at ")
+        let slow = case_named(r, "Too slow")
+        assert slow.status == .Failed && slow.message == "case timed out after 300 ms" && statuses(slow) == [.Unknown]
+    }
+}
+
+test "a case that Blood does not mention is unknown" {
+    provide { std.sys.Host } {
+        let plans = outcomes_plan()?
+        let picked = select_cases(plans, EVERYTHING)?
+        let r = join_results(plans, picked, TestOutput { results: [], skipped: [], refused: [] }, 0)
+        assert r.case_totals() == Totals { passed: 0, failed: 0, skipped: 0, unknown: 17 }
+        assert r.case_totals().status() == .Unknown && r.features[0].cases[0].message.contains("no result")
+    }
+}
+
+test "a function is named in a message or a backtrace, but not as part of another name" {
+    assert names_function("x in shop:shop.steps.pay at a:1", "shop.steps.pay")
+    assert names_function("x in shop:shop.steps.pay#12ab (a:1)", "shop.steps.pay")
+    assert names_function("  #0 shop_shop.steps.pay_0123456789 (0x1)", "shop.steps.pay")
+    assert !names_function("x in shop:shop.steps.pay_all at a:1", "shop.steps.pay")
+    assert !names_function("  #0 shop_shop.steps.pay_all_0123456789 (0x1)", "shop.steps.pay")
+    assert !names_function("x", "")
+}
+
+test "messages lose their label, hashes and backtrace, and nothing else" {
+    assert clean_detail("blood trap: oops in a:b at c:1\nbacktrace:\n  #0 x\n") == "oops in a:b at c:1"
+    assert clean_detail("blood failure: a#0123456789abcdef#0123456789ab (c:1)\nissue #12 é#\n") == "a (c:1)\nissue #12 é#"
+}
+
+test "a failure in a file that does not compile points to the feature" {
+    provide { std.sys.Host } {
+        let plans = outcomes_plan()?
+        let picked = select_cases(plans, EVERYTHING)?
+        let made = explain_refusals(plans, picked, read_test_output(recorded("generated-does-not-compile")?)?.refused)
+        assert made.len() == 1 && made[0].at.short() == "features/deep/outcome-list.feature:9"
+        assert made[0].message.contains("outcomes.steps.gone is not bound")
+
+        let step = read_test_output(recorded("step-does-not-compile")?)?.refused
+        let own = explain_refusals(plans, picked, step)
+        assert own.len() == 1 && "${own[0]}".starts_with("blood test: error: Blood cannot run the tests:\n")
+        assert own[0].message.contains("expected `u64`, found `str` (outcomes.steps.add) at outcomes/steps/steps.blood:51:28")
+        // It belongs to a case that was not picked.
+        let other = select_cases(plans, Selection { tags: .Always, name: "Tagged", paths: [] })?
+        assert explain_refusals(plans, other, step).is_empty()
+    }
+}

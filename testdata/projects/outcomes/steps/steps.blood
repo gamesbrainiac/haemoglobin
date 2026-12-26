@@ -77,3 +77,12 @@ pub fn text_length(mut w: World, text: str, want: u64) fails { haemo.Mismatch } 
 pub fn numbers(mut w: World, a: i8, b: u64, c: f32, d: f64) fails { haemo.Mismatch } {
     haemo.equal("numbers", "$a $b $c $d", "-128 18446744073709551615 1500.0 0.5")?
 }
+
+/// @step it divides by {int}
+pub fn divide(mut w: World, by: u64) { w.items = 10 / by }
+
+/// @step it asserts false
+pub fn assert_false(mut w: World) needs { std.test.Asserts } { assert w.items == 99 }
+
+/// @step it never ends
+pub fn never_ends(mut w: World) { while true { w.items = (w.items + 1) % 1000 } }

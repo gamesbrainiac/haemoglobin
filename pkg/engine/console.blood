@@ -1,0 +1,85 @@
+/// The report that people read in a terminal.
+namespace haemo.engine
+
+/// The symbol for a status, so that it can be read without colour.
+priv fn symbol(s: Status) -> str {
+    match s {
+        .Passed => "✓",
+        .Failed => "✗",
+        .Skipped => "-",
+        .Unknown => "?",
+    }
+}
+
+/// One line for each feature, then the failed cases in full and the totals. With `verbose`, every
+/// case and step is listed under its feature as well.
+pub fn console_report(r: Run, verbose: bool, p: Paint) -> str {
+    let l = Lines.new()
+    for f in r.features {
+        let t = f.totals()
+        l.add("${mark(p, t.status())} ${p.strong(f.about.name)}  ${p.faint(f.path)}  $t")
+        if verbose { for c in f.cases { write_listed_case(mut l, c, p) } }
+    }
+    for f in r.features {
+        for c in f.cases { if c.status == .Failed || c.status == .Unknown { write_failed_case(mut l, f, c, p) } }
+    }
+    l.add("")
+    let cases = r.case_totals()
+    let steps = r.step_totals()
+    l.add("${counted(cases.all(), "scenario")}: ${p.status(cases.status(), "$cases")}")
+    l.add("${counted(steps.all(), "step")}: $steps")
+    l.text
+}
+
+priv fn mark(p: Paint, s: Status) -> str { p.status(s, symbol(s)) }
+
+priv fn counted(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
+
+priv fn write_listed_case(mut l: Lines, c: CaseResult, p: Paint) {
+    let why = if c.status == .Skipped && !c.message.is_empty() { "  ${p.faint("skipped: ${c.message}")}" } else { "" }
+    l.add("  ${mark(p, c.status)} ${c.name}$why")
+    for s in c.steps { l.add("      ${step_line(s, p)}") }
+}
+
+priv fn step_line(s: StepResult, p: Paint) -> str { "${mark(p, s.status)} ${s.keyword} ${s.text}" }
+
+priv fn write_failed_case(mut l: Lines, f: FeatureResult, c: CaseResult, p: Paint) {
+    let what = if c.status == .Failed { "Failed" } else { "No result" }
+    l.add("")
+    l.add("${p.status(c.status, "$what:")} ${p.strong("${f.about.name} > ${c.name}")}")
+    l.add("  ${p.faint("${f.path}:${c.line}")}")
+    if c.hook is .Some(h) { if h.phase != "after" { write_hook(mut l, h, p) } }
+    for s in c.steps {
+        l.add("  ${step_line(s, p)}")
+        if s.status != .Failed { continue }
+        write_indented(mut l, "      ", s.message)
+        l.add("      ${p.faint("at ${f.path}:${s.line}, in ${s.function} (${s.function_at})")}")
+    }
+    if c.hook is .Some(h) { if h.phase == "after" { write_hook(mut l, h, p) } }
+    write_indented(mut l, "  ", c.message)
+    l.add("  Run it again: ${rerun_command(f, c)}")
+}
+
+priv fn write_hook(mut l: Lines, h: HookFailure, p: Paint) {
+    let what = if h.phase == "world" { "World" } else { "@${h.phase} hook" }
+    l.add("  ${mark(p, .Failed)} $what ${h.function}")
+    write_indented(mut l, "      ", h.message)
+    if !h.function_at.is_empty() { l.add("      ${p.faint("in ${h.function} (${h.function_at})")}") }
+}
+
+priv fn write_indented(mut l: Lines, indent: str, text: str) { for line in text.lines() { l.add("$indent$line") } }
+
+/// The command that runs only this case.
+pub fn rerun_command(f: FeatureResult, c: CaseResult) -> str {
+    let suite = if f.suite.is_empty() { "" } else { "--suite ${f.suite} " }
+    "haemo test $suite${shell_word("${f.path}:${c.line}")}"
+}
+
+/// `text` as one word of a shell command.
+priv fn shell_word(text: str) -> str {
+    for c in text.chars() {
+        let plain = is_word_char(c) || c == '/' || c == '.' || c == '-' || c == ':'
+        if !plain { return "'${text.replace("'", r"'\''")}'" }
+    }
+    text.clone()
+}

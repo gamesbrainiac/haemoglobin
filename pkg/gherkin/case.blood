@@ -7,6 +7,8 @@ pub struct Case {
     pub feature: str
     /// The name of the rule it is in.
     pub rule: Option<str>
+    /// The keyword of the scenario, such as `Scenario Outline`.
+    pub keyword: str
     pub name: str
     /// The feature's tags, then the rule's, the scenario's and the examples', each once.
     pub tags: Vec<str>
@@ -18,6 +20,9 @@ pub struct Case {
     pub line: u64
     /// The line of the example row, for an outline.
     pub row_line: Option<u64>
+    /// The lines that the whole scenario covers, from its tags to its last example row.
+    pub first_line: u64
+    pub last_line: u64
 }
 
 @derive(Eq, Show)
@@ -102,17 +107,45 @@ priv fn build(place: Place, s: Scenario, tags: Vec<str>, header: Row, row: Row, 
         for step in place.background { steps.push(case_step(step, nothing, nothing, mut last)) }
         for step in s.steps { steps.push(case_step(step, header, row, mut last)) }
     }
+    let covered = lines_of(s)
     Case {
         feature: place.feature.clone(),
         rule: place.rule.clone(),
+        keyword: s.keyword.clone(),
         name: fill(s.name, header, row),
         tags: tags.clone(),
         steps,
         empty: s.steps.is_empty(),
         line: s.at.line,
         row_line,
+        first_line: covered.0,
+        last_line: covered.1,
     }
 }
+
+/// The first and last line of a scenario.
+priv fn lines_of(s: Scenario) -> (u64, u64) {
+    let first = s.at.line
+    for t in s.tags { first = std.num.min(first, t.at.line) }
+    let last = s.at.line + count_lines(s.description)
+    for step in s.steps {
+        last = std.num.max(last, step.at.line)
+        match step.argument {
+            .None => {},
+            // The closing marker has a line of its own.
+            .Doc(d) => { last = std.num.max(last, d.at.line + count_lines(d.content) + 1) },
+            .Table(rows) => { for r in rows { last = std.num.max(last, r.at.line) } },
+        }
+    }
+    for e in s.examples {
+        last = std.num.max(last, e.at.line)
+        if e.header is .Some(h) { last = std.num.max(last, h.at.line) }
+        for r in e.rows { last = std.num.max(last, r.at.line) }
+    }
+    (first, last)
+}
+
+priv fn count_lines(text: str) -> u64 { if text.is_empty() { 0 } else { text.split("\n").len() } }
 
 priv fn case_step(step: Step, header: Row, row: Row, mut last: StepKind) -> CaseStep {
     if step.kind != .Conjunction { last = step.kind }

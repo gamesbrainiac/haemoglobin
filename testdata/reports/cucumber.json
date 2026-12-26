@@ -1,0 +1,253 @@
+[
+  {
+    "uri": "features/cart.feature",
+    "id": "features-cart-feature",
+    "keyword": "Feature",
+    "name": "Cart",
+    "description": "Shoppers collect items.",
+    "line": 2,
+    "tags": [
+      {
+        "name": "@shop"
+      }
+    ],
+    "elements": [
+      {
+        "id": "features-cart-feature;adding-an-item;9",
+        "keyword": "Scenario",
+        "type": "scenario",
+        "name": "Adding an item",
+        "description": "",
+        "line": 9,
+        "tags": [
+          {
+            "name": "@smoke"
+          }
+        ],
+        "steps": [
+          {
+            "keyword": "Given ",
+            "name": "an empty cart",
+            "line": 5,
+            "rows": [
+              {
+                "cells": [
+                  "item",
+                  "price"
+                ]
+              },
+              {
+                "cells": [
+                  "tea",
+                  "£3.00"
+                ]
+              }
+            ],
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "passed"
+            }
+          },
+          {
+            "keyword": "When ",
+            "name": "I add a \"tea\" costing £3.00",
+            "line": 10,
+            "doc_string": {
+              "value": "two\nlines",
+              "line": 11
+            },
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "passed"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "uri": "features/check out.feature",
+    "id": "features-check-out-feature",
+    "keyword": "Feature",
+    "name": "Checkout",
+    "description": "Shoppers collect items.",
+    "line": 2,
+    "tags": [
+      {
+        "name": "@shop"
+      }
+    ],
+    "elements": [
+      {
+        "id": "features-check-out-feature;discount-of-25---2;17",
+        "keyword": "Scenario Outline",
+        "type": "scenario",
+        "name": "Discount of 25% #2",
+        "description": "",
+        "line": 17,
+        "tags": [],
+        "steps": [
+          {
+            "keyword": "Given ",
+            "name": "these items:",
+            "line": 5,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "passed"
+            }
+          },
+          {
+            "keyword": "Then ",
+            "name": "the total is £7.50",
+            "line": 9,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "failed",
+              "error_message": "total: wanted <750> & \"more\", got 7\u000100\nsecond line"
+            }
+          },
+          {
+            "keyword": "And ",
+            "name": "it is paid",
+            "line": 10,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "skipped"
+            }
+          }
+        ]
+      },
+      {
+        "id": "features-check-out-feature;rule-one---hook;20",
+        "keyword": "Scenario",
+        "type": "scenario",
+        "name": "Rule one > Hook",
+        "description": "",
+        "line": 20,
+        "tags": [],
+        "before": [
+          {
+            "match": {
+              "location": "steps/world.blood:3"
+            },
+            "result": {
+              "status": "failed",
+              "error_message": "no: such file"
+            }
+          }
+        ],
+        "steps": [
+          {
+            "keyword": "Given ",
+            "name": "x",
+            "line": 21,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "skipped"
+            }
+          }
+        ]
+      },
+      {
+        "id": "features-check-out-feature;slow;24",
+        "keyword": "Scenario",
+        "type": "scenario",
+        "name": "Slow",
+        "description": "",
+        "line": 24,
+        "tags": [],
+        "steps": [
+          {
+            "keyword": "Given ",
+            "name": "x",
+            "line": 25,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "pending"
+            }
+          }
+        ],
+        "after": [
+          {
+            "match": {
+              "location": "features/check out.feature:24"
+            },
+            "result": {
+              "status": "failed",
+              "error_message": "case timed out after 300 ms"
+            }
+          }
+        ]
+      },
+      {
+        "id": "features-check-out-feature;paying;28",
+        "keyword": "Scenario",
+        "type": "scenario",
+        "name": "Paying",
+        "description": "",
+        "line": 28,
+        "tags": [],
+        "steps": [
+          {
+            "keyword": "Given ",
+            "name": "x",
+            "line": 29,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "skipped"
+            }
+          }
+        ]
+      },
+      {
+        "id": "features-check-out-feature;gone;32",
+        "keyword": "Scenario",
+        "type": "scenario",
+        "name": "Gone",
+        "description": "",
+        "line": 32,
+        "tags": [],
+        "steps": [
+          {
+            "keyword": "Given ",
+            "name": "x",
+            "line": 33,
+            "match": {
+              "location": "steps/cart.blood:51"
+            },
+            "result": {
+              "status": "pending"
+            }
+          }
+        ],
+        "after": [
+          {
+            "match": {
+              "location": "features/check out.feature:32"
+            },
+            "result": {
+              "status": "failed",
+              "error_message": "Blood reported no result for this test"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,42 @@
+namespace haemo.engine
+
+test "saved results read back unchanged" {
+    let r = sample_run()
+    assert read_saved(write_saved(r.features))? == r.features
+}
+
+test "a damaged file or another version is refused" {
+    assert (try read_saved("{")) is .Err(e) && e.why == "it is damaged"
+    assert (try read_saved("{\"version\":1,\"features\":[{}]}")) is .Err(e) && e.why == "it is damaged"
+    assert (try read_saved("{\"version\":2,\"all\":[]}")) is .Err(e) && e.why.contains("format version 2")
+    assert (try read_saved("[]")).is_err()
+}
+
+/// Results for these cases of the plans, all with one status.
+priv fn results_for(plans: Vec<SuitePlan>, name: str, status: Status) -> Run {
+    let empty = TestOutput { results: [], skipped: [], refused: [] }
+    let r = join_results(plans, select_cases(plans, Selection { tags: .Always, name: name.clone(), paths: [] }) ?? [], empty, 0)
+    for i in 0..r.features.len() { for j in 0..r.features[i].cases.len() { r.features[i].cases[j].set_all(status) } }
+    r
+}
+
+test "[ci-reports] Partial run" {
+    let plans = select_plans()
+    let before = results_for(plans, "", .Passed).features
+    let after = merge_saved(plans, before, results_for(plans, "Removing", .Failed), false)
+    assert [c.status for c in after[0].cases] == [.Passed, .Failed, .Passed, .Passed]
+    after[0].cases[1] = before[0].cases[1].clone()
+    assert after == before
+}
+
+test "results of cases that are gone are dropped, unless their suite was left out" {
+    let plans = select_plans()
+    let old = results_for(plans, "", .Passed).features
+    old[0].cases[0].name = "Renamed"
+    old[1].suite = "api"
+    let none = Run { features: [] }
+    let all = merge_saved(plans, old, none, false)
+    assert all.len() == 1 && all[0].cases.len() == 3
+    let some = merge_saved(plans, old, none, true)
+    assert some.len() == 2 && some[1].suite == "api"
+}

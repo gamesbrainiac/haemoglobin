@@ -2,6 +2,8 @@
 # Builds `haemo`, and uses it on projects in a temporary workspace, with the real `blood test`.
 # Prints the title of each test that passes to stdout, for tools/trace, and problems to stderr.
 #
+# It fetches a Cucumber report generator with npm, which keeps it in its cache for the next time.
+#
 # UPDATE_EXPECTED=1 also replaces testdata/projects/outcomes/expected.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -153,5 +155,49 @@ repaired() {
 expect "[test-generation] Repairing a stale file" repaired
 pasted() { grep -q 'cart.steps.i_pay_with(mut w, "Visa")' "$ws/cart/haemo_gen/checkout_tests.blood"; }
 expect "a suggested function compiles when it is pasted in" pasted
+
+# `haemo test`, with the real Blood.
+every_case_once() {
+    in_project cart test --verbose || { cat "$work/cart.err" >&2; return 1; }
+    grep -q '^9 scenarios: 8 passed, 1 skipped$' "$work/cart.out" || return 1
+    [ "$(grep -c '^  [^ ]' "$work/cart.out")" -eq 9 ] && [ -z "$(grep '^  [^ ]' "$work/cart.out" | sort | uniq -d)" ]
+}
+expect "[test-running] All cases pass" every_case_once
+all_outcomes() {
+    in_project outcomes test --report junit=junit.xml --report cucumber-json=json/cucumber.json
+    [ $? -eq 1 ] && grep -q '^17 scenarios: 4 passed, 12 failed, 1 skipped$' "$work/outcomes.out"
+}
+expect "haemo test reports every kind of failure" all_outcomes
+
+valid_junit() {
+    for file in "$ws/outcomes/junit.xml" "$root/testdata/reports/junit.xml"; do
+        xmllint --noout --schema "$root/testdata/junit/junit-10.xsd" "$file" 2> "$work/xmllint.txt" || { cat "$work/xmllint.txt" >&2; return 1; }
+    done
+}
+expect "the JUnit reports follow the schema" valid_junit
+# Reads the report of the outcomes project with multiple-cucumber-html-reporter, and compares totals.
+read_by_tool() {
+    mkdir -p "$work/tool"
+    (cd "$work/tool" && npm install --prefer-offline --ignore-scripts --no-audit --no-fund --no-save \
+        multiple-cucumber-html-reporter@4.7.1) > "$work/npm.txt" 2>&1 || { cat "$work/npm.txt" >&2; return 1; }
+    cat > "$work/tool/read.mjs" <<'SCRIPT'
+import { readFileSync } from 'node:fs'
+import { generate } from 'multiple-cucumber-html-reporter'
+const [jsonDir, reportPath] = process.argv.slice(2)
+await generate({ jsonDir, reportPath, disableLog: true, saveCollectedJSON: true })
+const { passed, failed, skipped, total } = JSON.parse(readFileSync(`${reportPath}/enriched-output.json`, 'utf8')).scenarios
+console.log(`${total} scenarios: ${passed} passed, ${failed} failed, ${skipped} skipped`)
+SCRIPT
+    (cd "$work/tool" && node read.mjs "$ws/outcomes/json" "$work/tool/html") > "$work/tool.txt" 2>&1
+    grep -qxF "$(grep '^17 scenarios' "$work/outcomes.out")" "$work/tool.txt" || { cat "$work/tool.txt" >&2; return 1; }
+}
+expect "[ci-reports] Existing tool reads the report" read_by_tool
+
+does_not_compile() {
+    sed -i.bak 's/w.items += 1/w.items += "one"/' "$ws/outcomes/steps/steps.blood"
+    in_project outcomes test
+    [ $? -eq 2 ] && grep -q 'expected `u64`, found `str`.* at outcomes/steps/steps.blood:51:28' "$work/outcomes.err"
+}
+expect "[test-running] Compile error in a step file" does_not_compile
 
 [ "$failures" -eq 0 ]

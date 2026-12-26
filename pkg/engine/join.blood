@@ -1,0 +1,226 @@
+/// Joins what Blood reported to the plan, by the names of the tests.
+namespace haemo.engine
+
+/// The results of the picked cases. `now` is in milliseconds since 1970. A case that `output` does
+/// not mention is `Unknown`.
+pub fn join_results(plans: Vec<SuitePlan>, picked: Vec<PickedFile>, output: TestOutput, now: i64) -> Run {
+    let results: Map<str, u64> = Map.new()
+    for i in 0..output.results.len() { let _ = results.insert(output.results[i].name.clone(), i) }
+    let skips: Map<str, u64> = Map.new()
+    for i in 0..output.skipped.len() { let _ = skips.insert(output.skipped[i].name.clone(), i) }
+    let out = Run { features: [] }
+    for p in picked {
+        let c = plans[p.suite].plan.catalogue.clone()
+        let f = plans[p.suite].plan.files[p.file].clone()
+        let cases: Vec<CaseResult> = []
+        for i in p.cases {
+            let r = blank_result(c, f, i, now)
+            let name = f.test_name(i)
+            if (try results.get(name)) is .Ok(at) {
+                r.elapsed_ms = output.results[at].elapsed_ms
+                read_outcome(mut r, c, output.results[at])
+            } else if (try skips.get(name)) is .Ok(at) {
+                r.set_all(.Skipped)
+                r.message = output.skipped[at].why.clone()
+            } else {
+                r.message = "Blood reported no result for this test"
+            }
+            cases.push(r)
+        }
+        out.features.push(FeatureResult {
+            suite: plans[p.suite].suite.name.clone(),
+            path: f.feature.clone(),
+            about: f.about.clone(),
+            cases,
+        })
+    }
+    out
+}
+
+/// The case as planned, with every status `Unknown`.
+priv fn blank_result(c: Catalogue, f: PlannedFile, index: u64, now: i64) -> CaseResult {
+    let planned = f.cases[index].clone()
+    let case = planned.bound.case.clone()
+    let steps: Vec<StepResult> = []
+    for i in 0..case.steps.len() {
+        let s = case.steps[i].clone()
+        let r = StepResult {
+            keyword: s.keyword.trim().clone(),
+            text: s.text.clone(),
+            line: s.at.line,
+            table: [],
+            doc: .None,
+            status: .Unknown,
+            message: "",
+            function: "",
+            function_at: "",
+        }
+        match s.argument {
+            .None => {},
+            .Doc(d) => { r.doc = .Some(d.content.clone()) },
+            .Table(rows) => { for row in rows { r.table.push([x.value.clone() for x in row.cells]) } },
+        }
+        if planned.bound.steps[i].definition is .Some(d) {
+            r.function = c.steps[d].function.name.clone()
+            r.function_at = c.steps[d].function.at.short()
+        }
+        steps.push(r)
+    }
+    CaseResult {
+        name: short_title(planned),
+        keyword: case.keyword.clone(),
+        line: case_line(case),
+        tags: case.tags.clone(),
+        status: .Unknown,
+        message: "",
+        hook: .None,
+        steps,
+        elapsed_ms: .None,
+        ran_at: now,
+    }
+}
+
+/// The title without the feature's name.
+priv fn short_title(c: PlannedCase) -> str {
+    let start = "${c.bound.case.feature} > "
+    if c.title.starts_with(start) { c.title[start.len()..].clone() } else { c.title.clone() }
+}
+
+/// Gives the case and all of its steps one status.
+pub fn CaseResult.set_all(mut r: CaseResult, s: Status) {
+    r.status = s
+    r.set_steps(0, r.steps.len(), s)
+}
+
+pub fn CaseResult.set_steps(mut r: CaseResult, from: u64, to: u64, s: Status) { for i in from..to { r.steps[i].status = s } }
+
+/// The failure line that `StepFailure.report` in `pkg/haemo` writes.
+@derive(std.Json)
+struct FailureLine {
+    case: str
+    at: str
+    phase: str
+    step: Option<u64>
+    name: str
+    detail: str
+}
+
+const FAILURE_MARKER: str = "haemo:v1:"
+
+/// The failure line in the detail of a failed test. When Blood runs a test in its VM, it puts
+/// `assertion_failed: ` in front.
+priv fn find_failure(detail: str) -> Option<FailureLine> {
+    for line in detail.lines() {
+        let text = line.replace("assertion_failed: $FAILURE_MARKER", FAILURE_MARKER)
+        if !text.starts_with(FAILURE_MARKER) { continue }
+        if (try std.json.decode<FailureLine>(text[FAILURE_MARKER.len()..])) is .Ok(f) { return .Some(f) }
+    }
+    .None
+}
+
+priv fn read_outcome(mut r: CaseResult, c: Catalogue, t: TestResult) {
+    if t.stop == "Complete" {
+        r.set_all(.Passed)
+        return
+    }
+    r.status = .Failed
+    let count = r.steps.len()
+    if find_failure(t.detail) is .Some(f) {
+        if f.step is .Some(i) {
+            if i < count {
+                r.fail_step(i, f.detail)
+                return
+            }
+        } else {
+            r.hook = .Some(HookFailure {
+                phase: f.phase.clone(),
+                function: f.name.clone(),
+                function_at: function_place(c, f.name),
+                message: f.detail.clone(),
+            })
+            // An `@after` hook is only reported when no step failed.
+            r.set_steps(0, count, if f.phase == "after" { .Passed } else { .Skipped })
+            return
+        }
+    }
+    // A trap or a bare `assert`. Blood names the function that it happened in.
+    let message = clean_detail(t.detail)
+    let named = [i for i in 0..count if names_function(t.detail, r.steps[i].function)]
+    if named.len() == 1 {
+        r.fail_step(named[0], message)
+    } else {
+        r.message = if message.is_empty() { "Blood stopped the test: ${t.stop}" } else { message }
+    }
+}
+
+/// Step `i` failed, so the ones before it passed and the ones after it did not run.
+pub fn CaseResult.fail_step(mut r: CaseResult, i: u64, message: str) {
+    r.set_steps(0, i, .Passed)
+    r.steps[i].status = .Failed
+    r.steps[i].message = message.clone()
+    r.set_steps(i + 1, r.steps.len(), .Skipped)
+}
+
+priv fn function_place(c: Catalogue, name: str) -> str {
+    for h in c.hooks { if h.function.name == name { return h.function.at.short() } }
+    if c.build is .Some(f) { if f.name == name { return f.at.short() } }
+    ""
+}
+
+/// Whether the detail of a trap or assertion names the function: as `pkg:name` followed by a space or
+/// `#`, or as `pkg_name_<hash>` in a backtrace.
+priv fn names_function(detail: str, name: str) -> bool {
+    if name.is_empty() { return false }
+    let from: u64 = 0
+    while true {
+        let at = detail.find_from(name, from) ?? detail.len()
+        if at == detail.len() { return false }
+        let end = at + name.len()
+        let before = if at == 0 { ' ' } else { detail.byte(at - 1) }
+        let after = if end == detail.len() { ' ' } else { detail.byte(end) }
+        if before == ':' && (after == ' ' || after == '#' || after == '\n') { return true }
+        if before == '_' && after == '_' && is_hash(detail[end + 1..]) { return true }
+        from = end
+    }
+    false
+}
+
+/// Whether `text` starts with the ten hexadecimal digits that end a name in a backtrace.
+priv fn is_hash(text: str) -> bool {
+    let word = text.split(" ")[0].clone()
+    word.len() == 10 && count_hex(word, 0) == 10
+}
+
+/// How many hexadecimal digits there are from byte `at` on.
+priv fn count_hex(text: str, at: u64) -> u64 {
+    let n: u64 = 0
+    while at + n < text.len() {
+        let b = text.byte(at + n)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { break }
+        n += 1
+    }
+    n
+}
+
+/// Blood's message without its label, the backtrace and the hashes after names, which mean nothing
+/// to a reader and change from run to run.
+priv fn clean_detail(detail: str) -> str {
+    let lines: Vec<str> = []
+    for line in detail.lines() {
+        if line == "backtrace:" { break }
+        lines.push(line.clone())
+    }
+    let text = std.text.join(lines, "\n").trim().clone()
+    for label in ["blood trap: ", "blood failure: "] { if text.starts_with(label) { text = text[label.len()..].clone() } }
+    let out = std.text.Builder.new()
+    let from: u64 = 0
+    while from < text.len() {
+        let at = text.find_from("#", from) ?? text.len()
+        out.push_str(text[from..at])
+        if at == text.len() { break }
+        let digits = count_hex(text, at + 1)
+        if digits < 12 { out.push_str("#") }
+        from = if digits < 12 { at + 1 } else { at + 1 + digits }
+    }
+    out.finish()
+}

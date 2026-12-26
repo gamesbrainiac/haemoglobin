@@ -1,0 +1,53 @@
+/// Runs `blood test`.
+namespace haemo.cli
+
+/// How long the names of tests on the command line may be, all together. Windows allows about
+/// 32,000 characters for a whole command.
+const MAX_NAMES: u64 = 16000
+
+/// What to ask Blood for: whole generated files where every case was picked, and otherwise the names
+/// of tests. If the names get too long, it is whole files only, and the results that nobody asked for
+/// are dropped later.
+priv fn test_targets(plans: Vec<haemo.engine.SuitePlan>, picked: Vec<haemo.engine.PickedFile>) -> Vec<str> {
+    let out: Vec<str> = []
+    let files: Vec<str> = []
+    let length: u64 = 0
+    for p in picked {
+        let f = plans[p.suite].plan.files[p.file].clone()
+        files.push(f.path.clone())
+        if p.cases.len() == f.cases.len() {
+            out.push(f.path.clone())
+            continue
+        }
+        for i in p.cases {
+            let name = f.test_name(i)
+            length += name.len() + 1
+            out.push(name)
+        }
+    }
+    if length > MAX_NAMES { files } else { out }
+}
+
+/// Runs the picked cases in the project's folder. It stops if Blood cannot be started, or if its
+/// output makes no sense.
+priv fn run_blood(p: Project, plans: Vec<haemo.engine.SuitePlan>, picked: Vec<haemo.engine.PickedFile>) -> haemo.engine.TestOutput needs { std.sys.Process } fails { Stop } {
+    let c = std.sys.command("blood")
+    // `--slowest` is what makes Blood report the time of each test.
+    c.args = ["--json", "test", "--slowest", "1000000"]
+    for t in test_targets(plans, picked) { c.args.push(t.clone()) }
+    c.cwd = p.root.clone()
+    let o = try { std.sys.Process.run_status(c)? } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind == .NotFound {
+                fail stop("blood", "it is not installed, or not on the PATH; get version ${haemo.engine.BLOOD_VERSION} from https://github.com/anomalyco/blood")
+            }
+            fail stop("blood", "cannot start it: ${io_message(kind)}")
+        }
+    }
+    try { haemo.engine.read_test_output(o.stdout)? } catch {
+        e => {
+            let said = if o.stderr.trim().is_empty() { o.stdout.trim().clone() } else { o.stderr.trim().clone() }
+            fail stop("blood", if said.is_empty() { "$e" } else { "$e. It said:\n$said" })
+        }
+    }
+}

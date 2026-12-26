@@ -29,9 +29,23 @@ test "slow" { let n: u64 = 0
 - **`blood --json test`** prints one JSON object. `choices[]` has `name` (namespace + title),
   `cached` and `observation.{engine, stop, detail, rerun, original, reduced}`. `stop` was `Complete`
   or `Failed`. Skipped tests are in `exclusions[]` as `{name, why}`. Code that does not compile is in
-  `refusals[]` as `{name, why}`. We saw no per-test duration. The format has no version field.
+  `refusals[]` as `{name, why}`. The format has no version field. Real outputs are kept in
+  `testdata/blood-output`.
+- **`--slowest N` adds per-test times** to the JSON, as `slowest[]` with `{name, elapsed_ms}`. A big `N`
+  gives all of them. The time includes starting the test's process, which is most of it for a quick
+  test (150 to 300 ms when many start at once). Tests with a cached result have no time.
+- **`stop` is `Timeout`** for a test that took too long.
+- **A type error refuses only the tests that reach it.** They have `observation: null` and an entry in
+  `refusals[]`; the others still run, and the exit code can be 1 or 2. When a file cannot be loaded, as
+  with a name that does not exist, nothing runs and the one refusal is named `request`.
+- **A target can be a test's full name or a file**, from any folder of the workspace. Quotes, backslashes
+  and `$` in names work. A name that does not exist is refused with `unknown test target`.
+- **Results are cached only for tests without host access.**
 - **Exit codes:** 1 failed, 2 refused. The guide documents 0 for passed and 2 for nothing matched.
 - **500 generated three-step scenarios** ran in about 6 seconds, and about 5 seconds when repeated.
+- **`haemo test` on 500 three-step cases in 20 features** took 8.8 seconds the first time, 5.4 seconds
+  after a change to a step file and 0.04 seconds when nothing had changed. `blood test` alone took 4.8
+  and 0.02 seconds for the last two, so our own part is small. `haemo check` took 0.03 seconds.
 
 - **`blood --json test --list`** has the same shape: names in `choices[]`, skipped tests in
   `exclusions[]`.
@@ -51,6 +65,8 @@ test "slow" { let n: u64 = 0
 - **`std.test.assert_eq` does not print the two values** in a native run. Our matchers must.
 - **`std.test.fail_msg(text)`** puts `text` on its own line in `observation.detail` in native runs,
   and after `assertion_failed: ` in VM runs.
+- **A bare `assert` names its function too**, as `assert failed in pkg:name#<hash>#<hash> (file:line)`,
+  and then the two values, such as `1 != 99`.
 - **A trap's detail names the function and line it happened in**, such as
   `division_by_zero in spike:spike.steps.traps at steps.blood:18`.
 - **`defer hook(mut w)?` propagates the hook's failure**, unless another failure is already unwinding.
@@ -125,6 +141,16 @@ first failure is the one reported.
 - **`yaml` works with `caps: []`.** We use it only in tests.
 - `blood pkg lock` writes `package.lock` at the workspace root. Commit it.
 
+## Projects
+
+- **A folder can have both `workspace.blood` and `package.blood`**, with `"."` as a member. Folders with
+  a `package.blood` of their own are not part of that package, even if they are not members.
+- **`blood build` leaves out files named `*_test.blood`**, as well as `*_tests.blood`, but `blood check`
+  does not say so.
+- **`std.test.tmp_root()` can be the same folder for tests that run together.** Use
+  `std.test.TempDir.with_prefix`, and `keep` to get the path as text.
+- **Tests see the environment variables** that `blood test` was started with.
+
 ## Language details that caught us out
 
 - An unannotated `[...]` is a fixed-size array without `push`. Write `let xs: Vec<T> = [...]`.
@@ -141,5 +167,4 @@ first failure is the one reported.
 
 ## Not checked yet
 
-- Whether any flag adds per-test durations to the JSON.
 - Linux and Windows.

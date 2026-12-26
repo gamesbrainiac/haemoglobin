@@ -19,6 +19,6 @@ priv fn init() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
             say("wrote ${t.path}")
         }
     }
-    say("\nNext, add the dependency `haemo` to package.blood, and then run:\n  haemo generate\n  blood test")
+    say("\nNext, add the dependency `haemo` to package.blood, and then run:\n  haemo test")
     0
 }

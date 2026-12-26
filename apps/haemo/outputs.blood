@@ -9,6 +9,7 @@ pub struct Changes {
     /// Files that we generated and that no feature needs any more.
     pub orphans: Vec<str>
     pub warnings: Vec<haemo.engine.Issue>
+    pub plans: Vec<haemo.engine.SuitePlan>
 }
 
 pub struct Write {
@@ -20,7 +21,7 @@ pub struct Write {
 /// Works out the changes for every suite of `p`. It stops if there is an error in any of them, or if
 /// a file that we did not write is in the way.
 pub fn find_changes(p: Project) -> Changes needs { std.sys.Fs } fails { Stop } {
-    let out = Changes { planned: 0, writes: [], orphans: [], warnings: [] }
+    let out = Changes { planned: 0, writes: [], orphans: [], warnings: [], plans: [] }
     let errors: Vec<haemo.engine.Issue> = []
     let failed = false
     for s in p.suites {
@@ -49,7 +50,30 @@ pub fn find_changes(p: Project) -> Changes needs { std.sys.Fs } fails { Stop } {
         for path in list_files(p, s.generated, "_tests.blood", [])? {
             if !wanted.contains(path) && haemo.engine.is_generated(read_file(p, path)?) { out.orphans.push(path.clone()) }
         }
+        out.plans.push(haemo.engine.SuitePlan { suite: s.clone(), plan: made })
     }
     if failed { fail Stop { issues: errors } }
     out
+}
+
+/// Makes the changes, and says what it did.
+priv fn apply_changes(p: Project, c: Changes) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    for w in c.writes {
+        write_file(p, w.path, w.text)?
+        say("wrote ${w.path}")
+    }
+    for path in c.orphans {
+        try { std.sys.Fs.remove(p.path(path))? } catch { std.sys.IoError { kind, .. } => fail stop(path, "cannot delete this file: ${io_message(kind)}") }
+        say("deleted $path")
+    }
+}
+
+/// Lists the files that are not up to date, and says how many there are.
+priv fn report_stale(c: Changes) -> u64 needs { std.sys.Stdio } {
+    let stale = c.writes.len() + c.orphans.len()
+    if stale == 0 { return 0 }
+    for w in c.writes { std.sys.Stdio.eprintln("${w.path}: ${if w.exists { "out of date" } else { "missing" }}") }
+    for path in c.orphans { std.sys.Stdio.eprintln("$path: its feature is gone") }
+    std.sys.Stdio.eprintln("haemo: ${count(stale, "generated file")} not up to date; run `haemo generate`")
+    stale
 }

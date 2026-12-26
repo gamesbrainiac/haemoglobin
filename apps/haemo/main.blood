@@ -11,6 +11,8 @@ pub enum Command {
     Init
     @cli.Command(help: "Write the tests of every feature")
     Generate { options: SuiteOptions }
+    @cli.Command(help: "Write the tests, run them with Blood, and report the results")
+    Test { options: TestOptions }
     @cli.Command(help: "Check that the generated tests are up to date, without writing")
     Check { options: SuiteOptions }
     @cli.Command(help: "List the steps that the project defines")
@@ -31,17 +33,38 @@ pub struct StepsOptions {
     unused: bool
 }
 
-/// Exits 0 when all is well, 1 when `check` finds stale files, and 2 when the command cannot do its
-/// job.
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
+@derive(cli.Command)
+pub struct TestOptions {
+    @cli.Command(help: "Use only the suite of this name")
+    suite: Option<str>
+    @cli.Command(help: "Run only the scenarios whose tags match, such as \"@smoke and not @slow\"")
+    tags: Option<str>
+    @cli.Command(help: "Run only the scenarios with this text in their name")
+    name: Option<str>
+    @cli.Command(help: "Change no generated files, and stop if any is out of date")
+    locked: bool
+    @cli.Command(help: "Show every step of every scenario")
+    verbose: bool
+    @cli.Command(help: "Use colour: auto, always or never", default: "auto")
+    color: str
+    @cli.Command(help: "Also write a report, as junit=PATH or cucumber-json=PATH")
+    report: Vec<str>
+    @cli.Command(positional: true, help: "Features, folders of them, or features/a.feature:12 for one scenario")
+    paths: Vec<str>
+}
+
+/// Exits 0 when all is well, 1 when `check` finds stale files or `test` finds failures, and 2 when
+/// the command cannot do its job.
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } { run(std.os.args()) }
 
 /// Runs the command with `args`, which do not include the program's name.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let command = try { cli.parse<Command>(args)? } catch { u => return cli.report(u) }
     try {
         match command {
             .Init => init()?,
             .Generate { options } => generate(options)?,
+            .Test { options } => test_features(options)?,
             .Check { options } => check(options)?,
             .Steps { options } => steps(options)?,
         }

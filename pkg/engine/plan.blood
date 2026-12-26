@@ -14,10 +14,14 @@ pub struct PlannedCase {
 pub struct PlannedFile {
     pub path: str
     pub feature: str
+    pub about: FeatureInfo
     pub namespace_name: str
     pub cases: Vec<PlannedCase>
     pub text: str
 }
+
+/// The name that Blood reports a case under.
+pub fn PlannedFile.test_name(f: PlannedFile, case: u64) -> str { "${f.namespace_name}.${f.cases[case].title}" }
 
 pub struct Plan {
     /// Empty if there is any error.
@@ -61,6 +65,7 @@ pub fn plan_suite(suite: Suite, package_name: str, features: Vec<SourceFile>, st
             files.push(PlannedFile {
                 path: std.path.join(suite.generated, "${inner}_tests.blood"),
                 feature: cases[i].path.clone(),
+                about: cases[i].about.clone(),
                 text: generate_feature(catalogue, suite, feature, space, titles),
                 cases: [PlannedCase { title: titles[j].clone(), bound: feature.cases[j].clone() } for j in 0..titles.len()],
                 namespace_name: space,
@@ -71,7 +76,20 @@ pub fn plan_suite(suite: Suite, package_name: str, features: Vec<SourceFile>, st
 }
 
 priv fn read_feature_cases(f: SourceFile, mut issues: Vec<Issue>) -> FeatureCases {
-    let cases = try { haemo.gherkin.expand(haemo.gherkin.parse(f.text)?)? } catch {
+    let about = FeatureInfo { keyword: "Feature", name: "", description: "", line: 1, tags: [] }
+    let cases = try {
+        let doc = haemo.gherkin.parse(f.text)?
+        if doc.feature is .Some(x) {
+            about = FeatureInfo {
+                keyword: x.keyword.clone(),
+                name: x.name.clone(),
+                description: x.description.clone(),
+                line: x.at.line,
+                tags: [t.name.clone() for t in x.tags],
+            }
+        }
+        haemo.gherkin.expand(doc)?
+    } catch {
         haemo.gherkin.Invalid { errors } => {
             for e in errors {
                 issues.push(issue(Place { path: f.path.clone(), line: e.at.line, column: e.at.column }, e.message))
@@ -79,7 +97,7 @@ priv fn read_feature_cases(f: SourceFile, mut issues: Vec<Issue>) -> FeatureCase
             []
         }
     }
-    FeatureCases { path: f.path.clone(), cases }
+    FeatureCases { path: f.path.clone(), about, cases }
 }
 
 /// `shop/cart` for `features/shop/cart.feature`.

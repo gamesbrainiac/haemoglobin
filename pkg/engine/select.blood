@@ -1,0 +1,103 @@
+/// Chooses the cases to run, from the plans of every suite.
+namespace haemo.engine
+
+/// A suite and what was planned for it.
+pub struct SuitePlan {
+    pub suite: Suite
+    pub plan: Plan
+}
+
+/// One feature, or a folder of them.
+@derive(Eq, Show)
+pub struct PathChoice {
+    /// The path as it was given, for messages.
+    pub given: str
+    /// What it may mean, relative to the project. The first one that is in the plan counts.
+    pub paths: Vec<str>
+    pub line: Option<u64>
+}
+
+/// Each kind narrows the selection. Several paths widen it.
+pub struct Selection {
+    pub tags: TagExpression
+    /// Part of a title.
+    pub name: str
+    pub paths: Vec<PathChoice>
+}
+
+/// Some cases of one planned file. All three are places in the plans.
+@derive(Eq, Show)
+pub struct PickedFile {
+    pub suite: u64
+    pub file: u64
+    pub cases: Vec<u64>
+}
+
+/// Why there is nothing to run.
+@derive(Eq, Show)
+pub struct NothingSelected { pub why: str }
+
+/// Splits `features/cart.feature:12` into its path and line.
+pub fn split_line(text: str) -> (str, Option<u64>) {
+    let at = text.rfind(":") ?? text.len()
+    if at == text.len() { return (text.clone(), .None) }
+    let line = std.num.parse_u64(text[at + 1..]) ?? 0
+    if line == 0 { (text.clone(), .None) } else { (text[..at].clone(), .Some(line)) }
+}
+
+/// The cases that `s` selects, in the order planned.
+pub fn select_cases(plans: Vec<SuitePlan>, s: Selection) -> Vec<PickedFile> fails { NothingSelected } {
+    let places = [find_place(plans, p)? for p in s.paths]
+    let out: Vec<PickedFile> = []
+    for i in 0..plans.len() {
+        for j in 0..plans[i].plan.files.len() {
+            let f = plans[i].plan.files[j].clone()
+            let cases: Vec<u64> = []
+            for k in 0..f.cases.len() {
+                let c = f.cases[k].bound.case.clone()
+                if !s.tags.matches(c.tags) || !f.cases[k].title.contains(s.name) { continue }
+                if places.is_empty() || places.any({ p => p.holds(f, c) }) { cases.push(k) }
+            }
+            if !cases.is_empty() { out.push(PickedFile { suite: i, file: j, cases }) }
+        }
+    }
+    if out.is_empty() { fail NothingSelected { why: "no scenario matches this selection" } }
+    out
+}
+
+/// Where a path choice points to in the plans.
+struct ChosenPlace {
+    path: str
+    line: Option<u64>
+    /// Whether `line` is that of an example row, which stands for that row alone.
+    is_row: bool
+}
+
+pub fn ChosenPlace.holds(p: ChosenPlace, f: PlannedFile, c: haemo.gherkin.Case) -> bool {
+    if p.path != "." && !is_inside(f.feature, p.path) { return false }
+    let .Some(line) = p.line else { return true }
+    if p.is_row { c.row_line == .Some(line) } else { c.first_line <= line && line <= c.last_line }
+}
+
+/// Works out what a path means. It fails if there are no cases there, even if other paths have some.
+priv fn find_place(plans: Vec<SuitePlan>, choice: PathChoice) -> ChosenPlace fails { NothingSelected } {
+    let known = false
+    for path in choice.paths {
+        let p = ChosenPlace { path: path.clone(), line: .None, is_row: false }
+        let found = false
+        for x in plans {
+            for f in x.plan.files {
+                for c in f.cases {
+                    if !p.holds(f, c.bound.case) { continue }
+                    known = true
+                    let .Some(line) = choice.line else { return p }
+                    if c.bound.case.row_line == .Some(line) { return ChosenPlace { path: path.clone(), line: .Some(line), is_row: true } }
+                    if c.bound.case.first_line <= line && line <= c.bound.case.last_line { found = true }
+                }
+            }
+        }
+        if found { return ChosenPlace { path: path.clone(), line: choice.line, is_row: false } }
+    }
+    if known && choice.line is .Some(line) { fail NothingSelected { why: "line $line of ${choice.given} is not in a scenario" } }
+    fail NothingSelected { why: "no scenario matches ${choice.given}" }
+}
