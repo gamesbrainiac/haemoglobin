@@ -1,20 +1,16 @@
 # Handover
 
-Phase 2 (`phase-2-generation`) is implemented. Next is phase 3, `phase-3-reporting`.
+Phase 2 (`phase-2-generation`) is finished. Next is phase 3, `phase-3-reporting`.
 
 ## Where things stand
 
-- `./scripts/verify` passes with trace set to phase 2, so every scenario of the phase has a test.
-- **Phase 2 is not committed or archived.** Phase 3 modifies nothing from it, but phase 4 needs its
-  specs in `openspec/specs/`.
+- Phases 1 and 2 are committed on `main`, and archived in `openspec/changes/archive/`. Their scenarios
+  are now in `openspec/specs/`. There is no Git remote.
+- `VERIFY_CHANGES="" ./scripts/verify`, which checks the main specs only, passes.
 - `haemo init`, `generate`, `check` and `steps` work. There is no `haemo test` yet.
-- Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile. There is no Git remote.
+- Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
 
 ## Start here
-
-1. Review and commit phase 2, then archive it with `openspec archive phase-2-generation`. That writes
-   a placeholder Purpose in each new spec, and `scripts/verify` refuses it, so write a real one.
-2. Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -26,6 +22,9 @@ boardy next --claim --group phase-3-reporting
 By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived.
 Its last step (`trace`) lists the scenarios still without a test, and fails until the phase is done.
 Every step before it must pass. A full run takes about 35 seconds.
+
+`openspec archive` writes a placeholder Purpose in each new spec, and `scripts/verify` refuses it. Write
+a real one after archiving a phase.
 
 ## What phase 3 builds on
 
@@ -66,6 +65,10 @@ Every step before it must pass. A full run takes about 35 seconds.
 - **The expected file in `testdata/projects/outcomes` was generated and then reviewed**, not written by
   hand as task 3.2 says. `UPDATE_EXPECTED=1 ./scripts/e2e-test` replaces it.
 - **`StepFailure` has more fields than the design shows**: `phase`, `step` and `name`.
+
+- **"Property tag before support exists" has a requirement of its own** in the main `test-generation`
+  spec, "Unsupported property scenarios". Phase 4 removes it, along with its test in
+  `pkg/engine/case_tags_tests.blood`. OpenSpec does not let a modified requirement drop a scenario.
 
 ## Tests
 

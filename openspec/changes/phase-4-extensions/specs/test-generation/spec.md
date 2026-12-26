@@ -15,3 +15,9 @@ Case tags SHALL become Blood test tags, apart from the reserved ones. The `@prop
 #### Scenario: Property tag
 - **WHEN** an outline is tagged `@property`
 - **THEN** each example row becomes one property test that takes a seed and a tape
+
+## REMOVED Requirements
+
+### Requirement: Unsupported property scenarios
+**Reason**: This phase adds property scenarios, so the tag is no longer refused.
+**Migration**: None. Generation reported an error for the tag, so no project can depend on it.
