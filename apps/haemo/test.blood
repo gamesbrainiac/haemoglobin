@@ -1,6 +1,12 @@
 /// `haemo test`.
 namespace haemo.cli
 
+/// Checks the version of Blood, and then does one run.
+priv fn test_once(o: TestOptions) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    warn_about_blood(load_project(o.suite)?)
+    test_features(o, .None)?
+}
+
 /// Runs the cases that `o` selects, or with `only`, those of them that are in these features.
 priv fn test_features(o: TestOptions, only: Option<Vec<str>>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     // Mistakes in the options come first, before anything is written or run.
@@ -31,6 +37,7 @@ priv fn test_features(o: TestOptions, only: Option<Vec<str>>) -> u8 needs { std.
     }
     let now = std.sys.Clock.wall().ns / 1000000
     let output = run_cases(p, c.plans, picked, o.seeds)?
+    if haemo.engine.lacks_runtime(output.refused) { fail explain_runtime(p) }
     let refusals = haemo.engine.explain_refusals(c.plans, picked, output.refused)
     if !refusals.is_empty() { fail Stop { issues: refusals } }
     let r = haemo.engine.join_results(c.plans, picked, output, now)

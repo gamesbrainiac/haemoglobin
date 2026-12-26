@@ -1,0 +1,44 @@
+/// Compares the project's `haemo` package and Blood with the ones that this command supports.
+namespace haemo.cli
+
+/// Runs `blood` in the project's folder and returns its standard output, or nothing if that fails.
+priv fn ask_blood(p: Project, args: Vec<str>) -> str needs { std.sys.Process } {
+    let c = std.sys.command("blood")
+    c.args = args.clone()
+    c.cwd = p.root.clone()
+    if (try std.sys.Process.run_status(c)) is .Ok(o) { o.stdout.clone() } else { "" }
+}
+
+/// Why the generated tests do not fit the project's `haemo` package.
+priv fn explain_runtime(p: Project) -> Stop needs { std.sys.Fs, std.sys.Process } {
+    let found = haemo.engine.read_package_info(ask_blood(p, ["--json", "pkg", "info", "haemo"]))
+    let number: Option<u64> = .None
+    if found is .Some(x) {
+        let folder = if x.in_workspace { std.path.join(watched_folder(p) ?? "", x.folder) } else { x.folder.clone() }
+        number = haemo.engine.read_interface(std.sys.Fs.read_text(std.path.join(folder, "interface.blood")) ?? "")
+    }
+    stop("package.blood", haemo.engine.runtime_problem(found, number))
+}
+
+/// Warns if the project uses a version of Blood that we do not support. If it is not known, or Blood
+/// is not installed, there is nothing to say yet.
+priv fn warn_about_blood(p: Project) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if blood_version(p) is .Some(found) {
+        if haemo.engine.blood_version_problem(found) is .Some(why) { warn("blood", why) }
+    }
+}
+
+/// The version that Blood switches to in this project. `blood --version` does not look at the pin.
+priv fn blood_version(p: Project) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let chosen = std.sys.Env.var("BLOOD_TOOLCHAIN") ?? ""
+    if chosen.is_empty() {
+        let workspace = std.path.join(watched_folder(p) ?? "", "workspace.blood")
+        for path in [workspace, p.path("package.blood")] {
+            let pin = haemo.engine.read_toolchain(std.sys.Fs.read_text(path) ?? "")
+            if pin.is_some() { return pin }
+        }
+    } else if chosen != "local" {
+        return .Some(chosen)
+    }
+    haemo.engine.read_blood_version(ask_blood(p, ["--version"]))
+}

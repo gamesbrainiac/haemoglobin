@@ -1,0 +1,74 @@
+/// Reads our GitHub workflows, because nothing else notices when one of them stops checking a platform.
+/// `actionlint` checks that they are valid.
+namespace haemo.release
+
+/// The text at a path such as `jobs/verify/name`, or empty text.
+priv fn text_at(d: yaml.Doc, path: str) -> str {
+    let at = node_at(d, path) ?? return ""
+    d.as_str(at) ?? ""
+}
+
+priv fn node_at(d: yaml.Doc, path: str) -> Option<yaml.NodeId> {
+    let at = d.root_id() ?? return .None
+    for key in path.split("/") { at = d.get(at, key) ?? return .None }
+    .Some(at)
+}
+
+/// The value of `key` in every item of the list at `path`.
+priv fn each(d: yaml.Doc, path: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let list = node_at(d, path) ?? return out
+    for i in 0..d.child_count(list) {
+        let item = d.at(list, i) ?? continue
+        out.push(if d.get(item, key) is .Some(x) { d.as_str(x) ?? "" } else { "" })
+    }
+    out
+}
+
+test "[distribution] Failure on one platform" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text(".github/workflows/ci.yml")?
+        let d = yaml.parse(text)?
+        for event in ["push", "pull_request"] { assert node_at(d, "on/$event").is_some() }
+        // Every platform runs to its end, and the name of its job shows which one failed.
+        assert text_at(d, "jobs/verify/strategy/fail-fast") == "false"
+        assert text_at(d, "jobs/verify/name") == "Verify on $${{ matrix.platform }}"
+        assert each(d, "jobs/verify/strategy/matrix/include", "platform") == ["macOS arm64", "Linux x86-64"]
+        assert each(d, "jobs/verify/strategy/matrix/include", "runner") == ["macos-15", "ubuntu-24.04"]
+        assert each(d, "jobs/verify/steps", "run").contains("./scripts/verify")
+        // Nothing turns a failure into a success.
+        assert !text.contains("continue-on-error") && !text.contains("|| true")
+    }
+}
+
+test "every platform of a release is built and tried" {
+    provide { std.sys.Host } {
+        let d = yaml.parse(std.sys.Fs.read_text(".github/workflows/ci.yml")?)?
+        assert each(d, "jobs/build/strategy/matrix/include", "archive") == ["macos-arm64", "linux-x86_64", "linux-arm64"]
+        let steps = each(d, "jobs/build/steps", "run")
+        assert steps.contains("./scripts/build-release dist") && steps.contains("./scripts/install-test")
+    }
+}
+
+test "the job for the newest Blood is not part of other checks" {
+    provide { std.sys.Host } {
+        let d = yaml.parse(std.sys.Fs.read_text(".github/workflows/blood-upgrade.yml")?)?
+        assert node_at(d, "on/schedule").is_some()
+        for event in ["push", "pull_request"] { assert node_at(d, "on/$event").is_none() }
+    }
+}
+
+test "actions are pinned to commits" {
+    provide { std.sys.Host } {
+        for file in ["workflows/ci.yml", "workflows/blood-upgrade.yml", "actions/setup/action.yml"] {
+            for line in std.sys.Fs.read_text(".github/$file")?.lines() {
+                let at = line.find("uses: ") ?? continue
+                let rest = line[at + "uses: ".len()..].clone()
+                let action = rest.split(" ")[0].clone()
+                if action.starts_with("./") { continue }
+                let parts = action.split("@")
+                assert parts.len() == 2 && parts[1].len() == 40
+            }
+        }
+    }
+}

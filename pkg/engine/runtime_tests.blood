@@ -1,0 +1,21 @@
+namespace haemo.engine
+
+test "the interface number is the one of the package next door" {
+    provide { std.sys.Host } {
+        assert read_interface(std.sys.Fs.read_text("pkg/haemo/interface.blood")?) == .Some(INTERFACE)
+    }
+}
+
+test "package information without what we need counts as no package" {
+    let workspace = InstalledPackage { version: "0.1.0", folder: "pkg/haemo", in_workspace: true }
+    assert read_package_info("{\"version\":\"0.1.0\",\"source\":{\"kind\":\"workspace\",\"path\":\"pkg/haemo\"}}") == .Some(workspace)
+    for text in ["", "{}", "{\"source\":{\"kind\":\"git\"}}"] { assert read_package_info(text).is_none() }
+}
+
+test "versions of Blood are read from manifests and from its own answer" {
+    assert read_toolchain("Workspace {\n    // toolchain: \"1.0.0\"\n    toolchain: \"0.0.23\"\n}\n") == .Some("0.0.23")
+    assert read_toolchain("Package { name: \"a\", toolchain: \"0.0.22\" }") == .Some("0.0.22")
+    assert read_toolchain("Package { name: \"a\" }").is_none()
+    assert read_blood_version("blood 0.0.23 (#d1b78d0b, store vintage #ce5d0f30)\n") == .Some("0.0.23")
+    assert read_blood_version("zsh: command not found").is_none()
+}

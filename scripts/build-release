@@ -1,0 +1,38 @@
+#!/bin/sh
+# Builds `haemo` for this machine, and puts it in an archive: ./scripts/build-release [folder]
+#
+# The archive goes to the folder, `dist` by default, and SHA256SUMS.txt there gets the checksums of all
+# the archives of this version. A release needs one archive from each platform; CI builds them all.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "${1:-$root/dist}"
+out=$(cd "${1:-$root/dist}" && pwd)
+
+case $(uname -sm) in
+    "Darwin arm64") platform=macos-arm64 ;;
+    "Linux x86_64") platform=linux-x86_64 ;;
+    "Linux aarch64") platform=linux-arm64 ;;
+    *) echo "build-release: there is no release for $(uname -sm)" >&2; exit 2 ;;
+esac
+version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' "$root/pkg/engine/runtime.blood")
+name=haemo-$version-$platform
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-build.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+mkdir "$work/$name"
+# Without this, Blood builds for processors like the one of this machine.
+(cd "$root" && BLOOD_CPU=generic blood build haemo.cli.main --release -o "$work/$name/haemo") >&2
+cp "$root/LICENSE" "$work/$name/"
+[ "$("$work/$name/haemo" --version)" = "$version" ] || { echo "build-release: the build does not say that it is $version" >&2; exit 1; }
+# The archive must not have the name of whoever built it. macOS would also add metadata of its own,
+# which other versions of tar complain about.
+case $(tar --version) in
+    *GNU*) set -- --owner=root:0 --group=root:0 ;;
+    *) set -- --uid 0 --gid 0 --uname root --gname root ;;
+esac
+COPYFILE_DISABLE=1 tar "$@" -czf "$out/$name.tar.gz" -C "$work" "$name"
+
+cd "$out"
+if command -v sha256sum > /dev/null; then sha256sum haemo-"$version"-*.tar.gz; else shasum -a 256 haemo-"$version"-*.tar.gz; fi > "$work/sums"
+mv "$work/sums" SHA256SUMS.txt
+echo "$out/$name.tar.gz"

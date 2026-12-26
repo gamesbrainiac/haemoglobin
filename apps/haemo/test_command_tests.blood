@@ -6,6 +6,12 @@ namespace haemo.cli
 /// answer, it is as if Blood were not installed.
 layer FakeBlood: std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        // These are not about tests, so they are not in `asked.txt`.
+        for (question, from) in [("--version", BLOOD_SAYS), ("info", PACKAGE_INFO)] {
+            if !cmd.args.contains(question) { continue }
+            let said = std.sys.Fs.read_text(from) ?? fail std.sys.IoError { kind: .NotFound, path: "blood" }
+            return std.sys.Output { status: .Code { code: 0 }, stdout: said, stderr: "", timed_out: false, elapsed_ms: 0 }
+        }
         std.sys.write_text("asked.txt", "${cmd.program} ${std.text.join(cmd.args, "|")}")?
         let from = if cmd.args.contains("--replay") { REPLAY } else { ANSWER }
         let answer = std.sys.Fs.read_text(from) ?? fail std.sys.IoError { kind: .NotFound, path: "blood" }
@@ -21,6 +27,9 @@ layer FakeBlood: std.sys.Process needs { std.sys.Fs } {
 const ANSWER: str = "answer.json"
 /// The answer to a replay.
 const REPLAY: str = "replay.json"
+/// The answers to `blood --version` and `blood pkg info haemo`.
+const BLOOD_SAYS: str = "version.txt"
+const PACKAGE_INFO: str = "info.json"
 
 /// What every command needs, without the real thing.
 bundle Simulated = { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Test, std.os.Libc, FakeBlood }
@@ -147,7 +156,7 @@ test "[test-running] Unexpected output from Blood" {
         put_two_cases()
         put(ANSWER, "{\"choices\":[{\"name\":\"x\",\"observation\":{\"stop\":\"Complete\"}}],\"exclusions\":[],\"refusals\":[]}")
         let r = haemo_run(["test"])
-        assert r.code == 2 && r.err.contains("`choices[0].observation.detail`") && r.err.contains("Blood 0.0.23")
+        assert r.code == 2 && r.err.contains("`choices[0].observation.detail`") && r.err.contains("Blood ${haemo.engine.BLOOD_VERSION}")
         put(ANSWER, "oh no")
         assert haemo_run(["test"]).err.contains("it is not JSON") && haemo_run(["test"]).err.contains("It said:\noh no")
     }
@@ -280,5 +289,44 @@ test "[property-scenarios] Step needs the real file system" {
         answer([], "{\"name\":\"shop.haemo_gen.a.f > p int(0, 9) #1\",\"why\":\"host effects require native execution\"}")
         let r = haemo_run(["test"])
         assert r.code == 2 && r.err.starts_with("features/a.feature:7: error: ") && r.err.contains("f > p int(0, 9) #1\"") && r.err.contains("such as std.sys.MemFs")
+    }
+}
+
+priv fn info_json(version: str, source: str) -> str { "{\"ok\":true,\"name\":\"haemo\",\"version\":\"$version\",$source}" }
+
+const NO_INTERFACE: str = "{\"name\":\"request\",\"why\":\"[load] rejected unbound_name: haemo (haemo_gen/a_tests.blood)\\n5 | priv fn check_runtime() { haemo.interface_1() }\\n\"}"
+
+test "[distribution] Older runtime package" {
+    provide { Simulated } {
+        put_two_cases()
+        answer([], NO_INTERFACE)
+        put(PACKAGE_INFO, info_json("0.0.9", "\"source\":{\"kind\":\"git\"},\"cache_path\":\"cache/abc\""))
+        put("cache/abc/interface.blood", "namespace haemo\npub fn interface_7() {}\n")
+        let r = haemo_run(["test"])
+        assert r.code == 2
+        assert r.err.contains("version 0.0.9, has interface 7, but the command `haemo` ${haemo.engine.VERSION} needs interface 1")
+        assert r.err.ends_with("\n  blood pkg add github:gamesbrainiac/haemoglobin@v${haemo.engine.VERSION} --path pkg/haemo\n")
+        // A version from before there were numbers.
+        std.sys.Fs.remove("cache/abc/interface.blood")?
+        assert haemo_run(["test"]).err.contains("has an interface that cannot be read")
+        std.sys.Fs.remove(PACKAGE_INFO)?
+        assert haemo_run(["test"]).err.contains("does not have the package `haemo`")
+    }
+}
+
+test "[distribution] Unsupported Blood version" {
+    provide { Simulated } {
+        put_two_cases()
+        put(BLOOD_SAYS, "blood 0.0.99 (#abc, store vintage #def)\n")
+        let r = haemo_run(["test"])
+        assert r.code == 0 && r.out.contains("2 scenarios: 2 passed")
+        let warning = "blood: warning: this project uses Blood 0.0.99, but haemo ${haemo.engine.VERSION} supports Blood ${haemo.engine.BLOOD_VERSION}."
+        assert r.err.starts_with(warning) && r.err.split("warning").len() == 2
+        // The version that the project asks for is the one that Blood switches to.
+        put("package.blood", "Package {\n    name: \"shop\"\n    toolchain: \"${haemo.engine.BLOOD_VERSION}\"\n}\n")
+        assert haemo_run(["test"]).err.is_empty()
+        put(BLOOD_SAYS, "blood ${haemo.engine.BLOOD_VERSION} (#abc)\n")
+        put("package.blood", "Package {\n    name: \"shop\"\n    toolchain: \"0.0.98\"\n}\n")
+        assert haemo_run(["test"]).err.contains("uses Blood 0.0.98,")
     }
 }

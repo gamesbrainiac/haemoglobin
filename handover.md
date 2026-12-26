@@ -1,53 +1,61 @@
 # Handover
 
-Phase 4 (`phase-4-extensions`) is finished. Next is phase 5, `phase-5-release`, the last one.
+Phase 5 (`phase-5-release`), the last one, is implemented. **Nothing is published**: version 0.1.0 is ready and
+waits for the project owner.
 
 ## Where things stand
 
-- Phases 1 to 4 are committed on `main`, and archived in `openspec/changes/archive/`. Their scenarios are
-  now in `openspec/specs/`.
-- `VERIFY_CHANGES="" ./scripts/verify`, which checks the main specs only, passes.
+- Phases 1 to 4 are committed on `main` and archived. Phase 5 is neither committed nor archived yet.
+- `./scripts/verify` passes on macOS arm64 and, in an Ubuntu 24.04 container, on Linux arm64. On Linux x86-64,
+  only the unit tests, the build and `scripts/install-test` ran, because emulation is slow.
+- The GitHub workflows have never run, because there is no repository. `actionlint` accepts them, and the
+  scripts they call ran in the containers, but `.github/actions/setup` has not run anywhere.
 - There is no Git remote.
-- `haemo init`, `generate`, `check`, `steps`, `test`, `watch` and `docs` work.
 - Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
+
+## What is left
+
+These need the owner's approval, each of them:
+
+1. **Confirm the name.** There is an unrelated browser called `G-man3207/Hemoglobin`. The name
+   `gamesbrainiac/haemoglobin` is in the guide, in `add_runtime_command` in `pkg/engine/runtime.blood`, and in
+   some scripts: `git grep gamesbrainiac/haemoglobin` finds them.
+2. **Commit phase 5 and archive it.** `openspec archive` writes a placeholder Purpose in each new spec
+   (`distribution` and `documentation`), and `scripts/verify` refuses it. Write a real one.
+3. **Create the public repository and push.** All 8 earlier commits, the board and the plans become public too.
+4. **Wait for CI on that commit.** It has to pass on macOS and Linux, and it builds the three archives.
+5. **Run `./scripts/prepare-release`.** It collects the archives, checks that everything fits together, and prints
+   the commands that tag and publish. It never publishes anything itself. `--dry-run` works now.
+6. **Publish** with those commands, and then run `./scripts/install-test --published`.
+
+After that, the weekly workflow **Newest Blood** says when a new version of Blood breaks something, and
+`docs/upgrading-blood.md` is what to do then.
 
 ## Start here
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-export BOARDY_FILE="$PWD/haemoglobin.board.md" BOARDY_AGENT=<your id>
-VERIFY_CHANGES="" ./scripts/verify
-boardy next --claim --group phase-5-release
+./scripts/verify
 ```
 
-By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived.
-Its last step (`trace`) lists the scenarios still without a test, and fails until the phase is done.
-Every step before it must pass. A full run takes one and a half to two minutes, mostly `scripts/e2e-test`.
+By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived. A full
+run takes three to four minutes. `CONTRIBUTING.md` lists its parts, which can be run on their own. A new checkout
+needs `blood pkg fetch` first.
 
-`openspec archive` writes a placeholder Purpose in each new spec, and `scripts/verify` refuses it. Write
-a real one after archiving a phase.
+## What phase 5 added
 
-**Phase 5 needs decisions from the user**: the name, creating a repository, pushing, tagging and publishing.
-Do none of these without their approval.
-
-## What phase 5 builds on
-
-| Need | Use |
+| What | Where |
 |---|---|
-| The commands and their options | The `@cli.Command` types in `apps/haemo/main.blood` |
-| Generated code, for the interface version | `pkg/engine/generate.blood`, and `pkg/haemo` for the runtime |
-| A build of the command | `blood build haemo.cli.main -o FILE`, as in `scripts/haemo` |
-| A project outside this workspace | The start of `scripts/e2e-test`, which makes a temporary workspace |
-| What a project's `package.blood` must have | `features/*.feature` and `steps/project.blood`, and `testdata/projects` |
-| Limits, for the guide | "Known limits" below, and `docs/blood-findings.md` |
-
-- **CI needs** Blood, Node.js 22, npm, `openspec`, `xmllint` and Google Chrome. If there is no Chrome,
-  `scripts/docs-check.mjs` tries the Chromium that belongs to its `playwright-core`.
-- **Linux needs a check of `haemo watch`**: the events of Blood's `watch` package were only looked at on macOS.
-- **An interface version changes every generated file**, so also the expected files: run
-  `UPDATE_EXPECTED=1 ./scripts/e2e-test` and read the difference.
+| The interface version, and the versions of `haemo` and Blood | `pkg/engine/runtime.blood`, `pkg/haemo/interface.blood`, `apps/haemo/versions.blood` |
+| The archive for this machine | `scripts/build-release`, which writes to `dist` |
+| The installation steps of the guide, in an empty home folder | `scripts/install-test` |
+| CI, and the job for the newest Blood | `.github`, `scripts/blood-upgrade-check`, `scripts/set-blood-version` |
+| The guide, and the check of its examples | `docs/guide`, `scripts/guide-check.mjs`, `scripts/guide-test` |
+| Preparing a release | `scripts/prepare-release` |
 
 ## Known limits
+
+`docs/guide/limits.md` has the ones that matter to users. In more detail:
 
 - **When a property traps**, such as when it divides by zero, the report cannot show the inputs, because the
   test ends before it can report them. It says so, and still gives the replay command.
@@ -58,6 +66,30 @@ Do none of these without their approval.
 - **`haemo watch` starts no run for files other than** `.feature`, `.blood` and `.toml`.
 - **If a step that traps is used twice in a scenario**, the reports and docs cannot tell which one it was, and
   show no result for the steps.
+
+## Choices made in phase 5
+
+- **Every generated file has a function `check_runtime`** that calls `haemo.interface_1`. Nothing calls it, but
+  Blood refuses the file if that name does not exist. `haemo test` then asks `blood pkg info` which package the
+  project has, and reads the number from its `interface.blood`. Raising the number changes every generated file.
+- **The version of Blood is the one the project pins**, or else the one on the `PATH`. `haemo test` and
+  `haemo watch` warn once if it is not ours. The other commands do not run Blood.
+- **On Linux, `haemo watch` stops the tests itself**, because Blood ends without doing so. It finds them in
+  `/proc`. It also sends itself SIGTERM, because the part that runs Blood is the only one to get the Ctrl-C.
+  See `apps/haemo/interruptible.blood`. The first full run on Linux found both.
+- **Each platform is built on itself**, for any processor of its kind. The Linux builds need glibc 2.34.
+- **CI installs Blood with Blood's own installer**, pinned to a commit, because their GitHub action does not support
+  Linux arm64. Our guide does recommend their action to users.
+- **Weekly job:** it works on a copy with the new version set everywhere, so tests must not name a version of Blood
+  themselves. Use `BLOOD_VERSION`. We tried it with 0.0.22, which fails at `blood test`.
+- **The guide's examples run in order, in one project for each page.** Comments above a code block say what it is.
+  A block of Blood, Gherkin, shell, TOML or YAML that nothing checks is an error, unless it says why.
+- **`scripts/install-test` replaces two addresses** in the guide's steps with a local archive and a local Git
+  tag, because Blood ignores Git's own redirects.
+- **`tools/release` has only tests.** They read the workflows, for "Failure on one platform" too. That GitHub then
+  shows the failure cannot be tested here.
+- **Files that the tasks did not list**: `openspec/config.yaml`, `.gitignore`, `workspace.blood`, `scripts/verify`,
+  `apps/haemo/interruptible.blood` and the generated files.
 
 ## Choices made in phase 4
 
@@ -115,7 +147,7 @@ Do none of these without their approval.
   common prelude names (`is_built_in` in `scan.blood`). A prelude type missing from that list would get
   the wrong namespace.
 - **`haemo init` keeps sample files that exist**, but refuses if there is a `haemo.toml`. It does not
-  edit `package.blood`: the user adds the `haemo` dependency, which has no published source yet.
+  edit `package.blood`: it prints the `blood pkg add` command for the `haemo` dependency.
 - **The expected file in `testdata/projects/outcomes` was generated and then reviewed**, not written by
   hand as task 3.2 says. `UPDATE_EXPECTED=1 ./scripts/e2e-test` replaces it.
 - **`StepFailure` has more fields than the design shows**: `phase`, `step` and `name`.
@@ -143,6 +175,8 @@ Do none of these without their approval.
 
 ## Not checked
 
-- Linux and Windows. Everything ran on macOS arm64.
+- The workflows on GitHub, the release itself, and `blood pkg add` from GitHub.
+- Linux x86-64 beyond the unit tests and an installation, such as `haemo watch` and the browser checks. CI will.
+- Older versions of macOS than 27, and Windows.
 - The docs in other browsers than Chrome, and with a screen reader.
 - The open questions at the end of `docs/blood-findings.md`.

@@ -6,6 +6,6 @@ Workspace {
         "apps/haemo"
         "examples/cart"
         "pkg/*"
-        "tools/trace"
+        "tools/*"
     ]
 }

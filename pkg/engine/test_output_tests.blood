@@ -28,7 +28,7 @@ priv fn problem_with(json: str) -> str {
 }
 
 test "a missing field is named" {
-    assert problem_with("nonsense") == "cannot read the output of `blood --json test`: it is not JSON. This version of haemo supports Blood 0.0.23"
+    assert problem_with("nonsense") == "cannot read the output of `blood --json test`: it is not JSON. This version of haemo supports Blood $BLOOD_VERSION"
     assert problem_with("{\"exclusions\":[],\"refusals\":[]}").contains("the field `choices` is missing")
     assert problem_with("{\"choices\":[{\"name\":\"a\",\"observation\":{\"stop\":\"x\"}}],\"exclusions\":[],\"refusals\":[]}").contains("`choices[0].observation.detail`")
     assert problem_with("{\"choices\":[{\"name\":1}],\"exclusions\":[],\"refusals\":[]}").contains("`choices[0].name`")

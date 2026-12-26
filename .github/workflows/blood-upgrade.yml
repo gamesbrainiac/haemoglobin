@@ -1,0 +1,33 @@
+name: Newest Blood
+
+# Tells us when a new Blood version breaks something. It is not part of the checks of a push or a pull
+# request, so a failure here never blocks other work. docs/upgrading-blood.md says what to do then.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The Blood version to try, such as 0.0.24. The newest release if empty
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  OPENSPEC_TELEMETRY: '0'
+
+jobs:
+  newest:
+    name: Verify with the newest Blood
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: ./scripts/blood-upgrade-check ${VERSION:+"$VERSION"}
+        env:
+          VERSION: ${{ inputs.version }}

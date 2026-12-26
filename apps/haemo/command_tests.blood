@@ -226,6 +226,6 @@ test "unknown commands exit 2 and help exits 0" {
         let help = haemo_run(["--help"])
         assert help.code == 0
         for command in ["init", "generate", "check", "docs", "steps", "test", "watch"] { assert help.out.contains("  $command ") }
-        assert haemo_run(["--version"]).out.contains("0.1.0")
+        assert haemo_run(["--version"]).out == "${haemo.engine.VERSION}\n"
     }
 }

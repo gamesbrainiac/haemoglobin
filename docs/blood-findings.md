@@ -1,7 +1,7 @@
 # What we verified about Blood
 
 Checked on 26 December 2026 by running code on Blood 0.0.23 (macOS arm64), unless a line says
-otherwise. Blood is pre-alpha: re-check this page whenever the pinned version changes.
+otherwise. Our whole test suite also passes on Linux arm64 (Ubuntu 24.04). Blood is pre-alpha: re-check this page whenever the pinned version changes.
 
 ## Tests
 
@@ -171,11 +171,31 @@ first failure is the one reported.
   `std.test.TempDir.with_prefix`, and `keep` to get the path as text.
 - **`blood test` runs each test program in a process group of its own.** On SIGINT, SIGTERM or SIGHUP it stops
   them. If it is killed, or its whole group is, they keep running.
+- **On Linux, it does not stop them.** On any of the three signals it ends itself, and the tests keep running.
+  They do stop when they get SIGTERM themselves.
+- **On Linux, only one open `std.sys.Signals` gets a signal**, even if several listen for it. On macOS, all of
+  them do.
 - **SIGINT does nothing if it was ignored** when Blood started, as it is for programs that a shell script
   starts with `&`. SIGTERM works then too.
 - **A layer for a `shareable` service cannot need `std.sys.Signals`**, which is not shareable. Provide
   `std.sys.Signals.Live` inside its functions.
 - **Tests see the environment variables** that `blood test` was started with.
+
+## Installing and versions
+
+- **`blood --version` does not look at the project's `toolchain`**, but `blood test` does.
+- **`blood --json pkg info NAME`** has the package's `version`, `source.kind` (`git` or `workspace`), and the folder
+  it is in: `cache_path`, or `source.path` from the workspace for a member. It fails if there is no such package.
+- **`blood pkg add` replaces a dependency** of the same name, so it also updates one.
+- **`blood pkg add` ignores Git's settings**, such as `url.<base>.insteadOf`, and always runs `/usr/bin/git`. A test
+  that wants a local repository has to name it: `blood pkg add file:///path --tag v1 --path folder`.
+- **A new checkout needs `blood pkg fetch`** before `blood check`.
+- **`blood build --target linux-arm64` does not link on macOS** without a Linux linker and system root, so we
+  build each platform on itself.
+- **A program built on Ubuntu 24.04 needs glibc 2.34**, although Blood itself needs only 2.27. `BLOOD_CPU=generic`
+  makes it run on older processors.
+- **A name that does not exist stops everything**, even in a function that nothing calls. Generated files use
+  that to check the `haemo` package.
 
 ## Language details that caught us out
 
@@ -193,4 +213,4 @@ first failure is the one reported.
 
 ## Not checked yet
 
-- Linux and Windows.
+- Windows, and Linux on x86-64 without emulation.

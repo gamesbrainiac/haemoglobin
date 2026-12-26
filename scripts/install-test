@@ -1,0 +1,100 @@
+#!/bin/sh
+# Follows docs/guide/installation.md in an empty home folder: ./scripts/install-test [--published]
+#
+# It builds an archive for this machine, and uses it and this checkout in place of the GitHub release.
+# With --published it changes nothing in the steps, to check a release once it is out.
+#
+# Prints the title of each test that passes to stdout, for tools/trace, and problems to stderr.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+page=$root/docs/guide/installation.md
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-install.XXXXXX") || exit 2
+trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+stop() {
+    echo "install-test: $1" >&2
+    exit 1
+}
+published=
+[ "${1:-}" != --published ] || published=1
+[ "$(uname -s)" = Darwin ] && system=macos || system=linux
+
+if [ -z "$published" ]; then
+    archive=$("$root/scripts/build-release" "$work/release" 2> "$work/build.txt") || { cat "$work/build.txt" >&2; stop "cannot build the archive"; }
+    version=$(basename "$archive" | cut -d- -f2)
+    # The files as they are now, as a tagged commit of another repository.
+    mkdir "$work/repo"
+    (cd "$root" && git ls-files -z --cached --others --exclude-standard -- pkg workspace.blood package.lock) |
+        (cd "$root" && xargs -0 sh -c 'for f; do if [ -e "$f" ]; then mkdir -p "$0/$(dirname "$f")"; cp -RP "$f" "$0/$f"; fi; done' "$work/repo")
+    (cd "$work/repo" && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm test &&
+        git -c tag.gpgsign=false tag "v$version") > "$work/git.txt" 2>&1 || { cat "$work/git.txt" >&2; stop "cannot make the repository"; }
+fi
+
+# block NAME: the commands on the page that are marked with this name.
+block() {
+    text=$(awk -v mark="as \"$1\" -->" '
+        index($0, mark) { found = 1; next }
+        found && /^```sh$/ { on = 1; next }
+        on && /^```$/ { exit }
+        on' "$page")
+    [ -n "$text" ] || stop "there is no block \"$1\" in $page"
+    [ -n "$published" ] || text=$(printf '%s\n' "$text" | sed \
+        -e "s|https://github.com/gamesbrainiac/haemoglobin/releases/download/v$version\$|file://$work/release|" \
+        -e "s|github:gamesbrainiac/haemoglobin@v$version|file://$work/repo --tag v$version|")
+    printf '%s\n' "$text"
+}
+
+# A home with Blood and nothing of ours. `follow` runs blocks there, one after the other, as if they were
+# pasted into a terminal. A failing command ends it, which a terminal would not do.
+blood=$(command -v blood) || stop "there is no blood on the PATH"
+toolchains=$(cd "$(dirname "$blood")/.." && pwd)
+follow() {
+    home=$work/$1
+    shift
+    mkdir -p "$home/empty"
+    ln -s "$toolchains" "$home/.blood"
+    { echo 'set -e'; for name in "$@"; do block "$name"; done; } > "$home/steps.sh"
+    (cd "$home/empty" && env -i HOME="$home" TMPDIR="${TMPDIR:-/tmp}" TERM=dumb PATH="$home/.blood/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        sh "$home/steps.sh") > "$home/out.txt" 2>&1
+}
+
+failures=0
+# expect TITLE HOME CONDITION...: prints the title if the condition holds.
+expect() {
+    title=$1
+    home=$work/$2
+    shift 2
+    if "$@"; then
+        echo "$title"
+    else
+        printf 'failed: %s\n' "$title" >&2
+        cat "$home/out.txt" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+clean_install() {
+    follow clean "$system" path project run || return 1
+    grep -q '^1 scenario: 1 passed$' "$work/clean/out.txt" && [ -x "$work/clean/.local/bin/haemo" ]
+}
+expect "[distribution] Clean install" clean clean_install
+
+if [ -z "$published" ]; then
+    # nothing_installed HOME: whether its steps failed before anything was unpacked or installed.
+    nothing_installed() {
+        ! follow "$1" "$system" && [ ! -e "$work/$1/.local" ] && [ -z "$(find "$work/$1/empty" -name haemo)" ]
+    }
+    damaged() {
+        cp "$archive" "$work/good"
+        # One byte more is still an archive that tar would unpack.
+        printf 'x' >> "$archive"
+        nothing_installed damaged || return 1
+        grep -q FAILED "$work/damaged/out.txt" || return 1
+        mv "$work/good" "$archive"
+        # An archive that the list does not have cannot be checked either.
+        sed -i.bak "s/haemo-/other-/" "$work/release/SHA256SUMS.txt"
+        nothing_installed unlisted
+    }
+    expect "[distribution] Damaged download" damaged damaged
+fi
+
+[ "$failures" -eq 0 ]

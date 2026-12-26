@@ -5,3 +5,4 @@
 testdata/reports/*.new
 .haemo/
 testdata/docs/*.new
+dist/

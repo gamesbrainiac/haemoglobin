@@ -1,0 +1,43 @@
+name: Set up
+description: >-
+  Installs the version of Blood that workspace.blood asks for, Node.js and the other programs that
+  scripts/verify needs, and fetches the packages in package.lock. The toolchain and packages are cached.
+runs:
+  using: composite
+  steps:
+    - name: Read the Blood version
+      id: blood
+      shell: bash
+      run: |
+        version=$(sed -n 's/^ *toolchain: "\([0-9.]*\)"$/\1/p' workspace.blood)
+        [ -n "$version" ] || { echo "::error::there is no toolchain in workspace.blood"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.blood/toolchains/v${{ steps.blood.outputs.version }}
+        key: blood-${{ runner.os }}-${{ runner.arch }}-${{ steps.blood.outputs.version }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/blood/v1/pkgs
+        key: blood-packages-${{ hashFiles('package.lock') }}
+    - name: Install Blood
+      shell: bash
+      env:
+        VERSION: ${{ steps.blood.outputs.version }}
+        # The installer is that of 0.0.23, by its commit. It checks what it downloads, for any version.
+        INSTALLER: https://raw.githubusercontent.com/anomalyco/blood/f3fc22cb0beab5bef698feaf274a7d472deb61af/tools/install/install.sh
+      run: |
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/install-blood.sh" "$INSTALLER"
+        sh "$RUNNER_TEMP/install-blood.sh" --version "$VERSION"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+        "$HOME/.blood/bin/blood" pkg fetch
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+    - name: Install OpenSpec
+      shell: bash
+      run: npm install --global --ignore-scripts @fission-ai/openspec@2.2.0
+    - name: Install xmllint
+      if: runner.os == 'Linux'
+      shell: bash
+      run: command -v xmllint || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils; }

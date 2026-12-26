@@ -1,0 +1,13 @@
+namespace haemo.cli
+
+test "the programs that a program started are found in Linux's process list" {
+    provide { std.sys.MemFs } {
+        put("/proc/7/stat", "7 (blood) S 1 7 7 0\n")
+        put("/proc/8/stat", "8 (a) b) R 7 8 7 0\n")
+        put("/proc/9/stat", "9 (c) S 8 8 7 0\n")
+        put("/proc/10/stat", "10 (other) S 1 10 7 0\n")
+        put("/proc/uptime", "1 2\n")
+        assert descendants(7) == [8, 9]
+        assert descendants(10).is_empty()
+    }
+}

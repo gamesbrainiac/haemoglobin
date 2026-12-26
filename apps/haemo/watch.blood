@@ -16,6 +16,7 @@ struct Root {
 
 priv fn watch_features(o: TestOptions) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stop } {
     let p = load_project(o.suite)?
+    warn_about_blood(p)
     let scheduler = haemo.engine.Scheduler.new(what_to_watch(p, o)?)
     let root = Root { folder: resolve(watched_folder(p)?)?, project: resolve(if p.root.is_empty() { "." } else { p.root.clone() })?, folders: [] }
     root.folders = folders_of(p)

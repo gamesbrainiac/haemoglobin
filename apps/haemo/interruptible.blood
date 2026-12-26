@@ -11,7 +11,7 @@ const STOP_NS: u64 = 3000000000
 priv fn stop_signals() -> Vec<std.sys.Signal> { [.Int, .Term, .Hup] }
 
 /// Like the layer around it, but Ctrl-C stops the program that is running, and `run_status` then fails.
-layer Interruptible: std.sys.Process needs { std.sys.Process } {
+layer Interruptible: std.sys.Process needs { std.sys.Fs, std.sys.Process } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         // Several threads may use a `Process`, but not `Signals`, so the layer cannot ask for it.
         provide { std.sys.Signals.Live } { run_until_signal(cmd)? }
@@ -23,7 +23,7 @@ layer Interruptible: std.sys.Process needs { std.sys.Process } {
     fn exit(code: u8) { std.sys.Process.exit(code) }
 }
 
-priv fn run_until_signal(cmd: std.sys.Command) -> std.sys.Output needs { std.sys.Process, std.sys.Signals } fails { std.sys.IoError } {
+priv fn run_until_signal(cmd: std.sys.Command) -> std.sys.Output needs { std.sys.Fs, std.sys.Process, std.sys.Signals } fails { std.sys.IoError } {
     let signals = std.sys.Signals.open(stop_signals())?
     defer { std.sys.Signals.close(move signals) ?? () }
     // In a group of its own, the program does not get the Ctrl-C of the terminal. We pass it on, so
@@ -35,6 +35,9 @@ priv fn run_until_signal(cmd: std.sys.Command) -> std.sys.Output needs { std.sys
     loop {
         if (std.sys.Signals.try_recv(signals) ?? .None).is_some() {
             stop_child(move child)
+            // On Linux, only one reader gets a signal, but the caller has to know about it too. It treats
+            // every stop signal in the same way.
+            std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.os.SIGTERM) ?? ()
             fail std.sys.IoError { kind: .Other { code: std.os.EINTR }, path: cmd.program.clone() }
         }
         // It is over when there is no more output. Errors are kept by the child until it is closed.
@@ -54,8 +57,44 @@ priv fn run_until_signal(cmd: std.sys.Command) -> std.sys.Output needs { std.sys
 /// Blood stops its tests when it gets SIGTERM, but not when it is killed: they have a process group of
 /// their own. SIGINT would not always do, because programs that a script starts in the background ignore
 /// it, and so do the programs that those start.
-priv fn stop_child(move child: std.sys.IoChild) needs { std.sys.Process } {
-    std.sys.Process.kill(child.pid().to_u64(), std.os.SIGTERM) ?? ()
+///
+/// On Linux, Blood 0.0.23 ends without stopping them, so we do that. It is paused first, so that it cannot
+/// start another one in the meantime.
+priv fn stop_child(move child: std.sys.IoChild) needs { std.sys.Fs, std.sys.Process } {
+    let pid = child.pid().to_u64()
+    let on_linux = std.sys.Fs.exists("/proc/$pid/stat") ?? false
+    if on_linux {
+        std.sys.Process.kill(pid, std.os.SIGSTOP) ?? ()
+        for p in descendants(pid) { std.sys.Process.kill(p, std.os.SIGTERM) ?? () }
+    }
+    std.sys.Process.kill(pid, std.os.SIGTERM) ?? ()
+    if on_linux { std.sys.Process.kill(pid, std.os.SIGCONT) ?? () }
     let _ = child.wait_within(STOP_NS) ?? .None
     std.sys.IoChild.abort(move child)
+}
+
+/// Every process that `pid` started, and those that they started, from Linux's `/proc`.
+priv fn descendants(pid: u64) -> Vec<u64> needs { std.sys.Fs } {
+    let parents: Vec<(u64, u64)> = []
+    for e in std.sys.Fs.list("/proc") ?? [] {
+        let id = std.num.parse_u64(e.name) ?? continue
+        if parent_in(std.sys.Fs.read_text("/proc/$id/stat") ?? "") is .Some(parent) { parents.push((id, parent)) }
+    }
+    let out: Vec<u64> = [pid]
+    let next: u64 = 0
+    while next < out.len() {
+        for (id, parent) in parents { if parent == out[next] && !out.contains(id) { out.push(id) } }
+        next += 1
+    }
+    [p for p in out if p != pid]
+}
+
+/// The parent's id in the text of `/proc/<id>/stat`: `7 (a name) S 1 ...`. The name can have brackets
+/// and spaces in it.
+priv fn parent_in(stat: str) -> Option<u64> {
+    let parts = stat.split(") ")
+    let words = parts[parts.len() - 1].split(" ")
+    if parts.len() < 2 || words.len() < 2 { return .None }
+    let parent: Option<u64> = try std.num.parse_u64(words[1])
+    parent
 }

@@ -78,7 +78,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env
         match command {
             .Init => init()?,
             .Generate { options } => generate(options)?,
-            .Test { options } => test_features(options, .None)?,
+            .Test { options } => test_once(options)?,
             .Watch { options } => watch_features(options)?,
             .Check { options } => check(options)?,
             .Docs { options } => docs(options)?,

@@ -1,86 +1,87 @@
+<!-- project: empty -->
+
 # Haemoglobin
 
-A Gherkin BDD framework for [Blood](https://github.com/anomalyco/blood), written in Blood. The
-`haemo` command turns feature files and annotated step functions into ordinary Blood tests, runs them
-with `blood test`, and shows the results by scenario and step.
+A Gherkin BDD framework for [Blood](https://github.com/anomalyco/blood), written in Blood. You write
+features in plain language and a Blood function for each kind of step. The `haemo` command turns them into
+ordinary Blood tests, runs them with `blood test`, and shows the results by scenario and step.
 
-```blood
-/// @when I add a/an/another {string} costing {money}
-pub fn add(mut w: World, name: str, price: u64) { w.cart.add(name, price) }
-```
+> Blood is pre-alpha and changes often. Each release of `haemo` supports one version of it: this one is for
+> Blood 0.0.23, on macOS (Apple silicon) and Linux (x86-64 and arm64).
 
-| Command          | What it does                                                          |
-| ---------------- | --------------------------------------------------------------------- |
-| `haemo init`     | Adds settings, a sample feature and its steps to a Blood package      |
-| `haemo test`     | Writes the tests, runs them and reports the results. Exits 1 on failures |
-| `haemo watch`    | Does the same, and again whenever a file changes. Stop it with Ctrl-C |
-| `haemo docs`     | Writes the features and their latest results as a website             |
-| `haemo generate` | Writes the tests                                                      |
-| `haemo check`    | Exits 1 if the generated tests are out of date, and 2 on errors       |
-| `haemo steps`    | Lists the steps and how often each is used. `--unused` lists the others |
+## A short demo
 
-`haemo test` can run a part of the scenarios, and write reports for CI:
+A feature, `features/cart.feature`:
 
-```sh
-haemo test features/cart.feature:12          # the scenario or example row on that line
-haemo test --tags "@smoke and not @slow"     # by tag; --name selects by part of the name
-haemo test --locked --report junit=out/junit.xml --report cucumber-json=out/cucumber.json
-```
-
-With `--locked`, it stops if the generated files are out of date instead of writing them. The results of
-the last run are kept in `.haemo`, which Git ignores.
-
-## Properties
-
-In an outline tagged `@property`, the example cells say which values to try. Blood draws several, and if
-a scenario fails, it looks for the smallest values that still fail:
+<!-- file: features/cart.feature -->
 
 ```gherkin
-@property
-Scenario Outline: A discount never raises the total
-  Given an item that costs <price> pence
-  And a discount of <percent>%
-  Then the total is at most <price> pence
+Feature: Cart
 
-  Examples:
-    | price          | percent    |
-    | int(0, 100000) | int(0, 90) |
+  Scenario: Adding an item
+    Given a cart with 2 items
+    When I add another item
+    Then the cart has 3 items
 ```
 
-A cell can be `int(low, high)`, `bool()`, `one_of(red, green)` or `text(max characters)`. `haemo test
---seeds 1000` tries more values, and only runs properties. Their steps cannot use the real file system,
-the network or other programs.
+Its steps, `steps/cart.blood`:
 
-## Living docs
+<!-- file: steps/cart.blood -->
 
-`haemo docs --out site` writes an index that can be filtered, and a page for each feature. They work
-without a server or a network. Scenarios that were changed since they last ran are shown as not run.
+```blood
+namespace shop.steps
+
+/// @world
+pub struct World { pub items: u64 }
+
+pub fn World.new() -> World { World { items: 0 } }
+
+/// @given a cart with {int} item(s)
+pub fn cart_with(mut w: World, count: u64) { w.items = count }
+
+/// @when I add a/an/another item
+pub fn add(mut w: World) { w.items += 2 }
+
+/// @then the cart has {int} item(s)
+pub fn has_items(mut w: World, want: u64) fails { haemo.Mismatch } { haemo.equal("items", w.items, want)? }
+```
+
+There is a mistake in `add`, and `haemo test` finds it:
+
+<!-- exits: 1 -->
+
+```sh
+haemo test
+```
+
+<!-- output -->
+
+```text
+  features/cart.feature:3
+  ✓ Given a cart with 2 items
+  ✓ When I add another item
+  ✗ Then the cart has 3 items
+      items: wanted 3, got 4
+...
+```
+
+## Get started
+
+[Install `haemo`](docs/guide/installation.md), which takes a few minutes if you have Blood, and
+[write a first feature](docs/guide/first-feature.md). The [guide](docs/guide/README.md) covers the rest:
+
+- [Hooks](docs/guide/world-and-hooks.md), [tables](docs/guide/tables.md), [tags](docs/guide/tags.md),
+  [parameter types](docs/guide/expressions.md) and [layers](docs/guide/layers.md) that replace the file system
+  and other services
+- [Properties](docs/guide/properties.md): scenarios that run with many generated values, and show the smallest
+  ones that fail
+- [JUnit XML and Cucumber JSON reports](docs/guide/reports.md) for [CI](docs/guide/ci.md)
+- [Watch mode](docs/guide/watch.md), and your features as [a website](docs/guide/living-docs.md)
+- [All commands](docs/guide/commands.md) and [known limits](docs/guide/limits.md)
+
+Haemoglobin is not related to the browser of nearly the same name.
 
 ## Working on it
 
-Until there is a release, build the command here with `blood build haemo.cli.main -o haemo`.
-`examples/cart` is a complete project. Commit the generated files.
-
-`features/` describes the command itself. `./scripts/haemo test` builds the command and runs them.
-
-You need Blood 0.0.23 on your `PATH`, plus `openspec`, Node.js 22, npm and `xmllint` to run every check.
-The docs are checked in Google Chrome. The first run fetches a report generator and the browser checks
-with npm:
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-./scripts/verify
-```
-
-| Path            | What it is                                                      |
-| --------------- | --------------------------------------------------------------- |
-| `apps/haemo`    | The `haemo` command                                             |
-| `pkg/haemo`     | Matchers and data tables that step functions use                |
-| `pkg/gherkin`   | Gherkin parser, and expansion into runnable cases               |
-| `pkg/engine`    | Cucumber Expressions, step scanning, binding, generation and reports |
-| `features`      | Our own features, with their steps in `steps`                   |
-| `examples/cart` | A sample project                                                |
-| `tools/trace`   | Checks that every spec scenario has a test                      |
-| `testdata`      | Reference data from the Cucumber project, and projects to test  |
-
-Plans live in `openspec/`, and `AGENTS.md` explains how work is done here.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to build and check it, and
+[`CHANGELOG.md`](CHANGELOG.md) lists what changed. MIT licensed, see [`LICENSE`](LICENSE).

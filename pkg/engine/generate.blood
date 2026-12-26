@@ -17,6 +17,9 @@ priv fn generate_feature(c: Catalogue, suite: Suite, f: BoundFeature, space: str
     let l = Lines.new()
     l.add("$MARKER${one_line(f.path)}. Do not edit.")
     l.add("namespace $space")
+    l.add("")
+    l.add("// If this does not compile, the `haemo` package does not fit the command that wrote this file.")
+    l.add("priv fn check_runtime() { ${interface_call()} }")
     let after = used_after_hooks(f)
     for i in 0..after.len() { write_after_wrapper(mut l, c, c.hooks[after[i]].function, i + 1) }
     for i in 0..f.cases.len() { write_case(mut l, c, suite, f, i, titles[i], after) }

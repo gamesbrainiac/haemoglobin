@@ -1,0 +1,57 @@
+#!/bin/sh
+# Runs every check with another version of Blood: ./scripts/blood-upgrade-check [version]
+#
+# Without a version, it takes the newest release. It works on a copy, so nothing here changes. It exits 0 if
+# everything passes, and 1 after saying which version and which step failed. In GitHub Actions, the result
+# is also the summary of the job.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-upgrade.XXXXXX") || exit 2
+trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+
+# finish CODE LINE...: reports the result and exits.
+finish() {
+    code=$1
+    shift
+    printf '%s\n' "$@"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$code" -ne 0 ]; then echo "::error title=Newest Blood::$1"; fi
+    fi
+    exit "$code"
+}
+
+pinned=$(sed -n 's/^ *toolchain: "\([0-9.]*\)"$/\1/p' "$root/workspace.blood")
+version=${1:-}
+if [ -z "$version" ]; then
+    # This leads to the page of the newest release, whose address ends with its tag.
+    page=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/anomalyco/blood/releases/latest) ||
+        finish 1 "Cannot find out which version of Blood is the newest."
+    version=${page##*/v}
+fi
+case $version in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) finish 1 "\"$version\" is not a version of Blood." ;;
+esac
+[ "$version" != "$pinned" ] || finish 0 "Blood $version is the version that we support."
+
+mkdir "$work/repo" "$work/blood" "$work/blood/bin"
+# A repository of its own, because some checks ask Git for our files.
+(cd "$root" && git ls-files -z | xargs -0 sh -c 'for f; do if [ -e "$f" ]; then mkdir -p "$0/$(dirname "$f")"; cp -RP "$f" "$0/$f"; fi; done' "$work/repo") &&
+    git -C "$work/repo" init -q || finish 1 "Cannot copy the repository."
+
+# In CI, Blood does not download a version just because a project asks for it.
+blood toolchain install "$version" > "$work/log.txt" 2>&1 || { cat "$work/log.txt"; finish 1 "Blood $version cannot be installed."; }
+# `blood` has to be that version everywhere, without changing which one is the default on this machine.
+ln -s "$HOME/.blood/toolchains" "$work/blood/toolchains"
+ln -s "../toolchains/v$version/blood" "$work/blood/bin/blood"
+PATH=$work/blood/bin:$PATH
+export PATH
+unset BLOOD_TOOLCHAIN
+
+cd "$work/repo" || exit 2
+./scripts/set-blood-version "$version" > "$work/log.txt" 2>&1 || { cat "$work/log.txt"; finish 1 "Blood $version: failed at: updating the packages"; }
+if ./scripts/verify > "$work/log.txt" 2>&1; then finish 0 "Blood $version passes every check. We support $pinned; docs/upgrading-blood.md says how to upgrade."; fi
+cat "$work/log.txt"
+step=$(sed -n 's/^verify: failed at: //p' "$work/log.txt" | tail -n 1)
+finish 1 "Blood $version: failed at: ${step:-an unknown step}" "We support $pinned. docs/upgrading-blood.md says how to upgrade."

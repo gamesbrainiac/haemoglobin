@@ -1225,9 +1225,11 @@ Log:
 - 2026-12-26T18:10:32Z opus-1: done
 
 ### P5R-101 Add the interface version to the runtime and generated code, and explain…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-501
 group: phase-5-release
+updated: 2026-12-26T18:50:27Z
 x-model: sonnet
 x-openspec: phase-5-release#1.1
 
@@ -1235,10 +1237,16 @@ Add the interface version to the runtime and generated code, and explain mismatc
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T18:35:04Z opus-1: claimed
+- 2026-12-26T18:50:27Z opus-1: done
+
 ### P5R-102 Write the build script that makes one archive per platform with…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-501
 group: phase-5-release
+updated: 2026-12-26T18:56:50Z
 x-model: sonnet
 x-openspec: phase-5-release#1.2
 
@@ -1246,10 +1254,17 @@ Write the build script that makes one archive per platform with `SHA256SUMS.txt`
 
 verify: the archive for this machine runs in an empty folder
 
+Log:
+- 2026-12-26T18:35:04Z opus-1: claimed
+- 2026-12-26T18:50:27Z opus-1: heartbeat
+- 2026-12-26T18:56:50Z opus-1: done
+
 ### P5R-103 Write the CI workflow for macOS and Linux with pinned actions and a cached…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-501
 group: phase-5-release
+updated: 2026-12-26T19:06:36Z
 x-model: sonnet
 x-openspec: phase-5-release#1.3
 
@@ -1257,10 +1272,18 @@ Write the CI workflow for macOS and Linux with pinned actions and a cached toolc
 
 verify: the workflow passes a linter, and `scripts/verify` passes in a Linux container
 
+Log:
+- 2026-12-26T18:35:05Z opus-1: claimed
+- 2026-12-26T18:50:27Z opus-1: heartbeat
+- 2026-12-26T18:56:51Z opus-1: heartbeat
+- 2026-12-26T19:06:36Z opus-1: done
+
 ### P5R-104 Write the weekly job for the newest Blood release and the upgrade runbook in…
-status: ready
+status: done
+agent: opus-1
 depends: P5R-103
 group: phase-5-release
+updated: 2026-12-26T19:06:37Z
 x-model: sonnet
 x-openspec: phase-5-release#1.4
 
@@ -1268,10 +1291,16 @@ Write the weekly job for the newest Blood release and the upgrade runbook in `do
 
 verify: the job's script reports correctly with a fake failing version
 
+Log:
+- 2026-12-26T19:06:36Z opus-1: claimed
+- 2026-12-26T19:06:37Z opus-1: done
+
 ### P5R-105 Write the clean install test that follows the guide's steps using a local…
-status: ready
+status: done
+agent: opus-1
 depends: P5R-101, P5R-102
 group: phase-5-release
+updated: 2026-12-26T19:06:36Z
 x-model: sonnet
 x-openspec: phase-5-release#1.5
 
@@ -1279,10 +1308,16 @@ Write the clean install test that follows the guide's steps using a local archiv
 
 verify: it passes in an empty folder
 
+Log:
+- 2026-12-26T18:56:50Z opus-1: claimed
+- 2026-12-26T19:06:36Z opus-1: done
+
 ### P5R-201 Write the example checker: extract code blocks from Markdown, run or compile…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-501
 group: phase-5-release
+updated: 2026-12-26T18:56:50Z
 x-model: sonnet
 x-openspec: phase-5-release#2.1
 
@@ -1290,10 +1325,17 @@ Write the example checker: extract code blocks from Markdown, run or compile the
 
 verify: a broken sample page fails with its location
 
+Log:
+- 2026-12-26T18:35:05Z opus-1: claimed
+- 2026-12-26T18:50:27Z opus-1: heartbeat
+- 2026-12-26T18:56:50Z opus-1: done
+
 ### P5R-202 Write the first-steps pages: installation, first feature, step definitions…
-status: ready
+status: done
+agent: opus-1
 depends: P5R-201
 group: phase-5-release
+updated: 2026-12-26T19:06:36Z
 x-model: sonnet
 x-openspec: phase-5-release#2.2
 
@@ -1301,10 +1343,16 @@ Write the first-steps pages: installation, first feature, step definitions, the 
 
 verify: the example checker passes
 
+Log:
+- 2026-12-26T18:56:50Z opus-1: claimed
+- 2026-12-26T19:06:36Z opus-1: done
+
 ### P5R-203 Write the reference pages: commands, settings, expressions, tags and matchers
-status: ready
+status: done
+agent: opus-1
 depends: P5R-201
 group: phase-5-release
+updated: 2026-12-26T19:06:36Z
 x-model: haiku
 x-openspec: phase-5-release#2.3
 
@@ -1312,10 +1360,16 @@ Write the reference pages: commands, settings, expressions, tags and matchers. C
 
 verify: the example checker and that test pass
 
+Log:
+- 2026-12-26T18:56:51Z opus-1: claimed
+- 2026-12-26T19:06:36Z opus-1: done
+
 ### P5R-204 Write the topic pages: layers, property scenarios, reports, CI setup, watch…
-status: ready
+status: done
+agent: opus-1
 depends: P5R-201
 group: phase-5-release
+updated: 2026-12-26T19:06:36Z
 x-model: sonnet
 x-openspec: phase-5-release#2.4
 
@@ -1323,10 +1377,16 @@ Write the topic pages: layers, property scenarios, reports, CI setup, watch mode
 
 verify: the example checker and that test pass
 
+Log:
+- 2026-12-26T18:56:51Z opus-1: claimed
+- 2026-12-26T19:06:36Z opus-1: done
+
 ### P5R-301 Finish `README.md` with a short demo, and write `CHANGELOG.md` and…
-status: ready
+status: done
+agent: opus-1
 depends: P5R-104, P5R-105, P5R-202, P5R-203, P5R-204
 group: phase-5-release
+updated: 2026-12-26T19:12:56Z
 x-model: haiku
 x-openspec: phase-5-release#3.1
 
@@ -1334,14 +1394,25 @@ Finish `README.md` with a short demo, and write `CHANGELOG.md` and `CONTRIBUTING
 
 verify: the example checker passes on the README
 
+Log:
+- 2026-12-26T19:06:37Z opus-1: claimed
+- 2026-12-26T19:12:56Z opus-1: done
+
 ### P5R-302 Write the script that prepares 0.1.0 and stops before publishing, then ask the…
-status: ready
+status: done
+agent: opus-1
 depends: P5R-301
 group: phase-5-release
+updated: 2026-12-26T19:32:33Z
 x-model: sonnet
 x-openspec: phase-5-release#3.2
 
 Write the script that prepares 0.1.0 and stops before publishing, then ask the project owner to confirm the name and approve creating the repository, pushing, tagging and publishing
 
 verify: a dry run lists exactly what would be published, and `scripts/verify` exits 0 with trace set to this change
+
+Log:
+- 2026-12-26T19:12:56Z opus-1: claimed
+- 2026-12-26T19:26:17Z opus-1: heartbeat
+- 2026-12-26T19:32:33Z opus-1: done
 

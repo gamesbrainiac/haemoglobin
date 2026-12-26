@@ -1,0 +1,87 @@
+/// Which `haemo` package and which Blood this command works with.
+namespace haemo.engine
+
+/// The version of this command, and of the `haemo` package that belongs to it.
+pub const VERSION: str = "0.1.0"
+
+/// The number in the name of the function `haemo.interface_<n>`, which generated files call. If the
+/// project's `haemo` package has another number, they do not compile, and `lacks_runtime` tells.
+pub const INTERFACE: u64 = 1
+
+const INTERFACE_FUNCTION: str = "interface_"
+
+/// The command that adds the `haemo` package that belongs to this command, or replaces another one.
+pub fn add_runtime_command() -> str { "blood pkg add github:gamesbrainiac/haemoglobin@v$VERSION --path pkg/haemo" }
+
+/// The call in every generated file that fails to compile without the right `haemo` package.
+priv fn interface_call() -> str { "haemo.$INTERFACE_FUNCTION$INTERFACE()" }
+
+/// Whether Blood refused the tests because the `haemo` package has no such function.
+pub fn lacks_runtime(refused: Vec<TestNote>) -> bool { refused.any({ r => r.why.contains(interface_call()) }) }
+
+/// The interface number in the source of the `haemo` package's `interface.blood`.
+pub fn read_interface(source: str) -> Option<u64> {
+    let mark = "pub fn $INTERFACE_FUNCTION"
+    let at = source.find(mark) ?? return .None
+    let n = leading_number(source[at + mark.len()..])
+    if n == 0 { .None } else { .Some(n) }
+}
+
+/// Where Blood keeps a package that the project uses.
+@derive(Eq, Show)
+pub struct InstalledPackage {
+    pub version: str
+    /// For a member of the workspace, relative to the workspace.
+    pub folder: str
+    pub in_workspace: bool
+}
+
+/// Reads what `blood --json pkg info` prints. It is `.None` if there is no such package.
+pub fn read_package_info(json: str) -> Option<InstalledPackage> {
+    let .Ok(root) = (try std.json.Value.parse(json)) else { return .None }
+    let source = root.get_view("source") ?? return .None
+    let in_workspace = json_text(source, "kind") == "workspace"
+    let folder = if in_workspace { json_text(source, "path") } else { json_text(root, "cache_path") }
+    if folder.is_empty() { return .None }
+    .Some(InstalledPackage { version: json_text(root, "version"), folder, in_workspace })
+}
+
+priv fn json_text(v: std.json.Value, key: str) -> str {
+    let x = v.get_view(key) ?? return ""
+    x.as_str() ?? ""
+}
+
+/// What is wrong when `lacks_runtime`, and how to fix it. `found` is the package that the project has,
+/// and `number` its interface.
+pub fn runtime_problem(found: Option<InstalledPackage>, number: Option<u64>) -> str {
+    let .Some(p) = found else {
+        return "this project does not have the package `haemo`, which the generated tests use. Add it with:\n  ${add_runtime_command()}"
+    }
+    let has = if number is .Some(n) { "interface $n" } else { "an interface that cannot be read" }
+    "this project's `haemo` package, version ${p.version}, has $has, but the command `haemo` $VERSION needs interface $INTERFACE. Get the package that belongs to this command with:\n  ${add_runtime_command()}"
+}
+
+/// The version in the `toolchain` of a `workspace.blood` or `package.blood`.
+pub fn read_toolchain(manifest: str) -> Option<str> {
+    for line in manifest.lines() {
+        let code = line.trim().clone()
+        if code.starts_with("//") { continue }
+        let at = code.find("toolchain:") ?? continue
+        let rest = code[at..].clone()
+        let parts = rest.split("\"")
+        if parts.len() >= 3 { return .Some(parts[1].clone()) }
+    }
+    .None
+}
+
+/// The version in `blood 1.2.3 (#d1b78d0b, ...)`, which `blood --version` prints.
+pub fn read_blood_version(text: str) -> Option<str> {
+    let words = text.trim().split(" ")
+    if words.len() >= 2 && words[0] == "blood" { .Some(words[1].clone()) } else { .None }
+}
+
+/// The warning about a version of Blood that we do not support, if `found` is one.
+pub fn blood_version_problem(found: str) -> Option<str> {
+    if found == BLOOD_VERSION { return .None }
+    .Some("this project uses Blood $found, but haemo $VERSION supports Blood $BLOOD_VERSION. It carries on, but results may be missing or wrong; `blood toolchain use $BLOOD_VERSION` changes the project's version")
+}

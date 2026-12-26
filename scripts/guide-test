@@ -1,0 +1,65 @@
+#!/bin/sh
+# Tests scripts/guide-check.mjs with pages that have a mistake, and checks what the guide has to say.
+# Prints the title of each test that passes to stdout, for tools/trace, and problems to stderr.
+#
+# It needs .haemo/bin/haemo, like scripts/guide-check.mjs.
+set -u
+cd "$(dirname "$0")/.." || exit 2
+haemo=.haemo/bin/haemo
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-guide-test.XXXXXX") || exit 2
+trap 'rm -rf "$work"' EXIT
+
+failures=0
+# expect TITLE CONDITION...: prints the title if the condition holds.
+expect() {
+    title=$1
+    shift
+    if "$@"; then
+        echo "$title"
+    else
+        printf 'failed: %s\n' "$title" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+names_page_and_line() {
+    for page in testdata/guide/*-[0-9]*.md; do
+        line=${page##*-}
+        line=${line%.md}
+        if node scripts/guide-check.mjs "$page" > "$work/out.txt" 2>&1 || ! grep -q "^$page:$line: " "$work/out.txt"; then
+            printf 'wanted a problem at %s:%s, got:\n' "$page" "$line" >&2
+            cat "$work/out.txt" >&2
+            return 1
+        fi
+    done
+}
+expect "[documentation] Broken example" names_page_and_line
+
+# Each command has a section in the reference, with all of its options and nothing that does not exist.
+reference=docs/guide/commands.md
+section() { awk -v want="## \`haemo $1\`" '/^## / { on = ($0 == want) } on' "$reference"; }
+# options: the options in a help text or a section, without the ones that every command has.
+options() { grep -oE -- '--[a-z][a-z-]*' | grep -vxE -- '--(help|version)' | sort -u; }
+every_command() {
+    commands=$("$haemo" --help | awk '/^Commands:/ { on = 1; next } /^$/ { on = 0 } on { print $1 }')
+    [ "$(echo "$commands" | wc -l)" -ge 7 ] || { echo "cannot read the help" >&2; return 1; }
+    documented=$(sed -n 's/^## `haemo \([a-z]*\)`$/\1/p' "$reference")
+    [ "$(echo "$commands" | sort)" = "$(echo "$documented" | sort)" ] || { printf 'commands: %s\ndocumented: %s\n' "$commands" "$documented" >&2; return 1; }
+    for command in $commands; do
+        "$haemo" "$command" --help | options > "$work/has.txt"
+        # The options are in a table. Examples may use those of other programs.
+        section "$command" | grep '^|' | options > "$work/says.txt"
+        diff "$work/has.txt" "$work/says.txt" >&2 || { echo "the options of haemo $command differ from $reference" >&2; return 1; }
+    done
+}
+expect "[documentation] Every command is documented" every_command
+
+states_limits() {
+    text=$(tr '\n' ' ' < docs/guide/limits.md)
+    for said in 'trap or a bare `assert` skips `@after` hooks' 'cannot run once per suite' 'Blood is pre-alpha'; do
+        case $text in *"$said"*) ;; *) echo "docs/guide/limits.md does not say: $said" >&2; return 1 ;; esac
+    done
+}
+expect "[documentation] Known limits are stated" states_limits
+
+[ "$failures" -eq 0 ]

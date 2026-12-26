@@ -1,0 +1,85 @@
+#!/bin/sh
+# Tests scripts/blood-upgrade-check with a fake version of Blood, and lints our workflows if actionlint is
+# installed. Prints the title of each test that passes to stdout, for tools/trace, and problems to stderr.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-release-test.XXXXXX") || exit 2
+trap 'rm -rf "$work"' EXIT
+
+# A repository with the real scripts, and the files that name the version.
+repo=$work/repo
+mkdir -p "$repo/scripts" "$repo/pkg/engine" "$repo/docs/guide" "$work/home/.blood/toolchains/v0.0.99" "$work/bin"
+cp "$root/scripts/verify" "$root/scripts/set-blood-version" "$root/scripts/blood-upgrade-check" "$repo/scripts/"
+printf 'Workspace {\n    toolchain: "0.0.23"\n}\n' > "$repo/workspace.blood"
+for file in pkg/engine/test_output.blood README.md CONTRIBUTING.md docs/guide/installation.md docs/guide/ci.md; do echo "Blood 0.0.23" > "$repo/$file"; done
+(cd "$repo" && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm test) || exit 2
+
+# The new version, which fails at $FAKE_FAILURE, and the old one, which can only install it.
+cat > "$work/home/.blood/toolchains/v0.0.99/blood" <<'FAKE'
+#!/bin/sh
+if [ "$1" = --version ]; then echo "blood 0.0.99 (fake)"; exit 0; fi
+if [ "$*" = "$FAKE_FAILURE" ]; then echo "something is different now"; exit 1; fi
+FAKE
+printf '#!/bin/sh\n[ "$*" = "toolchain install 0.0.99" ]\n' > "$work/bin/blood"
+chmod +x "$work/home/.blood/toolchains/v0.0.99/blood" "$work/bin/blood"
+
+failures=0
+# run VERSION FAILURE: runs the check. Sets $status and $output, and writes the summary.
+run() {
+    : > "$work/summary.md"
+    output=$(HOME="$work/home" PATH="$work/bin:$PATH" FAKE_FAILURE=$2 GITHUB_STEP_SUMMARY="$work/summary.md" "$repo/scripts/blood-upgrade-check" "$1" 2>&1)
+    status=$?
+}
+# expect TITLE CONDITION...: prints the title if the condition holds.
+expect() {
+    title=$1
+    shift
+    if "$@"; then
+        echo "$title"
+    else
+        printf 'failed: %s (exit %s)\n%s\n' "$title" "$status" "$output" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+breaks() {
+    run 0.0.99 "lint"
+    [ "$status" -eq 1 ] && grep -qx 'Blood 0.0.99: failed at: blood lint' "$work/summary.md" || return 1
+    case $output in *"something is different now"*) ;; *) return 1 ;; esac
+    run 0.0.99 "pkg update"
+    [ "$status" -eq 1 ] && grep -qx 'Blood 0.0.99: failed at: updating the packages' "$work/summary.md" || return 1
+    # It worked on a copy.
+    [ -z "$(git -C "$repo" status --porcelain)" ]
+}
+expect "[distribution] New version breaks verification" breaks
+
+same_version() {
+    run 0.0.23 none
+    [ "$status" -eq 0 ] && grep -q '^Blood 0.0.23 is the version that we support' "$work/summary.md"
+}
+expect "the supported version is not checked again" same_version
+
+no_such_version() {
+    run 0.0.98 none
+    [ "$status" -eq 1 ] && grep -qx 'Blood 0.0.98 cannot be installed.' "$work/summary.md"
+}
+expect "a version that cannot be installed is reported" no_such_version
+
+# Every file that names the version has to be changed with it.
+all_named() {
+    pinned=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' "$root/workspace.blood")
+    output=$(cd "$root" && grep -l "$pinned" README.md CONTRIBUTING.md docs/guide/*.md pkg/engine/*.blood | grep -v '_tests\.blood$' |
+        while read -r file; do grep -q "$file" scripts/set-blood-version || echo "scripts/set-blood-version does not change $file"; done)
+    status=0
+    [ -z "$output" ]
+}
+expect "every document that names the version is known" all_named
+
+valid_workflows() {
+    output=$(cd "$root" && actionlint 2>&1)
+    status=$?
+    [ "$status" -eq 0 ]
+}
+if command -v actionlint > /dev/null; then expect "the workflows are valid" valid_workflows; fi
+
+[ "$failures" -eq 0 ]

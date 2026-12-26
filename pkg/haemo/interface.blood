@@ -1,0 +1,8 @@
+/// Which generated code this package works with.
+namespace haemo
+
+/// Generated files call this. The number is that of the interface between them and this package. When
+/// a change here breaks files that were generated before it, or needs new ones, rename the function to
+/// the next number, and change `INTERFACE` in `pkg/engine/runtime.blood` too. `haemo` reads the number
+/// from this file to explain a mismatch, so there must only ever be one such function.
+pub fn interface_1() {}

@@ -315,4 +315,13 @@ does_not_compile() {
 }
 expect "[test-running] Compile error in a step file" does_not_compile
 
+# The unit tests cover the wording. This shows that the real Blood gives what they assume.
+other_runtime() {
+    sed -i.bak 's/interface_1/interface_2/' "$ws/pkg/haemo/interface.blood" && rm "$ws/pkg/haemo/interface.blood.bak"
+    in_project cart test
+    [ $? -eq 2 ] && grep -q 'has interface 2, but the command `haemo` .* needs interface 1' "$work/cart.err" &&
+        grep -q '^  blood pkg add github:.* --path pkg/haemo$' "$work/cart.err" || { cat "$work/cart.out" "$work/cart.err" >&2; return 1; }
+}
+expect "another runtime package is explained" other_runtime
+
 [ "$failures" -eq 0 ]
