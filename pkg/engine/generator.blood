@@ -1,0 +1,94 @@
+/// Reads the generators in the example cells of a property: `int(low, high)`, `bool()`,
+/// `one_of(a, b, ...)` and `text(max)`.
+namespace haemo.engine
+
+@derive(Eq, Show)
+pub enum Generator {
+    /// Whole numbers, for a range that starts at 0 or above.
+    Unsigned { low: u64, high: u64 }
+    /// Whole numbers, for a range that starts below 0.
+    Signed { low: i64, high: i64 }
+    /// One of these texts. `bool()` is `false` or `true`.
+    Choice { values: Vec<str> }
+    /// Any text of at most `max` characters.
+    Text { max: u64 }
+}
+
+const GENERATORS: str = "int(low, high), bool(), one_of(a, b, ...) and text(max)"
+
+/// How long a generated text can be. Every character is a draw, so longer ones take too long to shrink.
+const MAX_TEXT: u64 = 1000
+
+/// Reads the text of a cell. It fails with what is wrong.
+priv fn read_generator(cell: str) -> Generator fails { BadGenerator } {
+    let text = cell.trim()
+    let open = text.find("(") ?? text.len()
+    let name = text[..open].trim().clone()
+    if open == text.len() || !text.ends_with(")") {
+        fail wrong("\"$text\" is not a generator, and every cell of a @property scenario must be one; the generators are $GENERATORS")
+    }
+    let inner = text[open + 1..text.len() - 1].trim().clone()
+    let args: Vec<str> = if inner.is_empty() { [] } else { split_arguments(inner) }
+    match name {
+        "int" => read_range(text, args)?,
+        "bool" => {
+            if !args.is_empty() { fail wrong("bool() takes nothing between its brackets, but this is $text") }
+            .Choice { values: ["false", "true"] }
+        }
+        "one_of" => {
+            if args.is_empty() { fail wrong("one_of() needs at least one value") }
+            if args.any({ a => a.is_empty() }) { fail wrong("one of the values in $text is empty") }
+            .Choice { values: args }
+        }
+        "text" => {
+            let max = if args.len() == 1 { std.num.parse_u64(args[0]) ?? 0 } else { 0 }
+            if max == 0 || max > MAX_TEXT { fail wrong("text(max) needs the most characters to generate, from 1 to $MAX_TEXT, but this is $text") }
+            .Text { max }
+        }
+        _ => fail wrong("there is no generator \"$name\"; the generators are $GENERATORS"),
+    }
+}
+
+/// Why a cell is not a generator.
+@derive(Eq, Show)
+pub struct BadGenerator { pub why: str }
+
+priv fn wrong(why: str) -> BadGenerator { BadGenerator { why: why.clone() } }
+
+/// The parts between commas, without the spaces around them. A comma in double quotes does not count.
+/// The quotes stay, because they are part of the text of a step.
+priv fn split_arguments(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let quoted = false
+    for i in 0..text.len() {
+        if text.byte(i) == '"' { quoted = !quoted }
+        if text.byte(i) != ',' || quoted { continue }
+        out.push(text[from..i].trim().clone())
+        from = i + 1
+    }
+    out.push(text[from..].trim().clone())
+    out
+}
+
+priv fn read_range(text: str, args: Vec<str>) -> Generator fails { BadGenerator } {
+    if args.len() != 2 { fail wrong("int(low, high) needs two whole numbers, but this is $text") }
+    for a in args {
+        if (std.num.parse_i64(a) ?? 0) == 0 && (std.num.parse_u64(a) ?? 0) == 0 && a != "0" && a != "-0" {
+            fail wrong("int(low, high) needs two whole numbers that fit in 64 bits, but \"$a\" is not one")
+        }
+    }
+    let low_negative = (std.num.parse_i64(args[0]) ?? 0) < 0
+    let high_negative = (std.num.parse_i64(args[1]) ?? 0) < 0
+    let empty = "the low end of $text is above the high end"
+    if !low_negative {
+        let low = std.num.parse_u64(args[0]) ?? 0
+        let high = std.num.parse_u64(args[1]) ?? 0
+        if high_negative || low > high { fail wrong(empty) }
+        return .Unsigned { low, high }
+    }
+    let low = std.num.parse_i64(args[0]) ?? 0
+    let high = std.num.parse_i64(args[1]) ?? fail wrong("a range that starts below 0 cannot end above 9223372036854775807, as $text does")
+    if low > high { fail wrong(empty) }
+    .Signed { low, high }
+}

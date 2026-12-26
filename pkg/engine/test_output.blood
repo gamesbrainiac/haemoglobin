@@ -13,6 +13,15 @@ pub struct TestResult {
     pub stop: str
     pub detail: str
     pub elapsed_ms: Option<u64>
+    /// How many inputs a property tried. It is 1 for other tests.
+    pub ran: u64
+    /// The functions on the stack when the test failed, for tests that run in Blood's VM. The message
+    /// of a trap does not name them there.
+    pub functions: Vec<str>
+    /// The command that runs a failed property with its smallest inputs. Empty for other tests.
+    pub rerun: str
+    /// Whether `detail` is about the smallest inputs.
+    pub reduced: bool
 }
 
 /// A test that Blood left out, or could not run.
@@ -66,9 +75,24 @@ pub fn read_test_output(json: str) -> TestOutput fails { UnexpectedOutput } {
         out.results.push(TestResult {
             stop: text_field(seen, "$at.observation", "stop")?,
             detail: text_field(seen, "$at.observation", "detail")?,
+            ran: member(seen, "$at.observation", "ran")?.as_u64() ?? fail lacks("$at.observation.ran"),
+            functions: read_functions(seen, "$at.observation")?,
+            rerun: text_field(seen, "$at.observation", "rerun")?,
+            reduced: false,
             elapsed_ms: if (try times.get(name)) is .Ok(ms) { .Some(ms) } else { .None },
             name,
         })
+    }
+    out
+}
+
+priv fn read_functions(seen: std.json.Value, at: str) -> Vec<str> fails { UnexpectedOutput } {
+    let frames = member(seen, at, "frames")?
+    if !frames.is_array() { fail lacks("$at.frames") }
+    let out: Vec<str> = []
+    for i in 0..frames.len() {
+        let .Some(x) = frames.at_view(i) else { continue }
+        out.push(text_field(x, "$at.frames[$i]", "symbol")?)
     }
     out
 }

@@ -28,7 +28,7 @@ test "[step-definitions] Scanner agrees with the compiler" {
         let scanned = haemo.engine.scan(read_all(p, list_files(p, "steps", ".blood", [])?)?)
         assert scanned.issues.is_empty()
         let annotated = [f.clone() for f in scanned.functions if !f.annotations.is_empty()]
-        assert annotated.len() == 14
+        assert annotated.len() == 16
         let shown = show_all([f.name.clone() for f in annotated])?
         for i in 0..annotated.len() {
             let f = annotated[i].clone()

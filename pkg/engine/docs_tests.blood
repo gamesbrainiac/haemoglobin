@@ -1,0 +1,106 @@
+namespace haemo.engine
+
+const DOCS_FEATURE: str = """
+    @shop
+    Feature: Cart & co
+      Shoppers collect items.
+
+      They pay later.
+
+      Background:
+        Given a cart
+
+      @smoke
+      Scenario: Adding
+        A <b>bold</b> claim.
+        When I add <script>alert(1)</script>
+          | item | "price" |
+          | tea  | £3 & up |
+
+      Rule: Totals add up
+        Rounding is down.
+
+        Background:
+          Given a till
+
+        Scenario Outline: Paying <n>
+          When I pay <n>
+            \"\"\"
+            thanks for <n>
+            \"\"\"
+
+          Examples: Small
+            | n |
+            | 1 |
+            | 2 |
+
+          @big
+          Examples:
+            | n   |
+            | 100 |
+
+      Scenario: Nothing
+    """
+
+/// The docs of that feature, with these results.
+priv fn docs_of(text: str, saved: Vec<FeatureResult>) -> Vec<DocsFeature> {
+    let issues: Vec<Issue> = []
+    let out = build_docs(cart_suite(), [SourceFile { path: "features/shop/my cart.feature", text: text.clone() }], saved, mut issues)
+    assert issues.is_empty()
+    out
+}
+
+/// Results for that feature: the first scenario passed, the first row of the second failed in its last
+/// step, and the second row was skipped.
+priv fn docs_results() -> Vec<FeatureResult> {
+    let adding = sample_case("Adding", 11, .Passed, [sample_step("Given", "a cart", 8, .Passed, ""), sample_step("When", "I add <script>alert(1)</script>", 13, .Passed, "")])
+    adding.steps[1].table = [["item", "\"price\""], ["tea", "£3 & up"]]
+    let first = sample_case("Totals add up > Paying 1 #1", 0, .Failed, [
+        sample_step("Given", "a cart", 8, .Passed, ""),
+        sample_step("Given", "a till", 21, .Passed, ""),
+        sample_step("When", "I pay 1", 24, .Failed, "total: wanted <1> & got 2"),
+    ])
+    first.steps[2].doc = .Some("thanks for 1")
+    let second = first.clone()
+    second.name = "Totals add up > Paying 2 #2"
+    second.steps[2].text = "I pay 2"
+    second.steps[2].doc = .Some("thanks for 2")
+    second.set_all(.Skipped)
+    let about = FeatureInfo { keyword: "Feature", name: "Cart & co", description: "", line: 2, tags: [] }
+    [FeatureResult { suite: "", path: "features/shop/my cart.feature", about, cases: [adding, first, second] }]
+}
+
+priv fn docs_statuses(all: Vec<DocsFeature>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in all { for g in f.groups { for s in g.scenarios { for c in s.cases { out.push(c.status().word()) } } } }
+    out
+}
+
+test "the docs have every rule, scenario and row" {
+    let f = docs_of(DOCS_FEATURE, docs_results())
+    assert f.len() == 1 && f[0].page == "features/shop/my cart.html" && f[0].groups.len() == 2
+    assert docs_statuses(f) == ["passed", "failed", "skipped", "not run", "not run"]
+    let paying = DocsScenario { scenario: f[0].groups[1].scenarios[0].scenario.clone(), tags: f[0].groups[1].scenarios[0].tags.clone(), cases: [] }
+    assert paying.tags == ["@shop", "@big"] && paying.status() == .NotRun
+    assert f[0].groups[1].scenarios[0].status() == .Failed && f[0].groups[0].scenarios[0].status() == .Passed
+}
+
+test "[living-docs] Never run" {
+    assert docs_statuses(docs_of(DOCS_FEATURE, [])) == ["not run", "not run", "not run", "not run", "not run"]
+}
+
+test "[living-docs] Scenario edited since the last run" {
+    let saved = docs_results()
+    assert docs_statuses(docs_of(DOCS_FEATURE.replace("I pay <n>", "I now pay <n>"), saved)) == ["passed", "not run", "not run", "not run", "not run"]
+    assert docs_statuses(docs_of(DOCS_FEATURE.replace("£3 & up", "£4"), saved))[0] == "not run"
+    assert docs_statuses(docs_of(DOCS_FEATURE.replace("thanks for", "bye"), saved))[1] == "not run"
+    assert docs_statuses(docs_of(DOCS_FEATURE.replace("Given a cart", "Given a cart\n        And a list"), saved))[0] == "not run"
+    // Only its description changed.
+    assert docs_statuses(docs_of(DOCS_FEATURE.replace("claim", "idea"), saved))[0] == "passed"
+}
+
+test "a file that is not a feature is reported" {
+    let issues: Vec<Issue> = []
+    let made = build_docs(cart_suite(), [SourceFile { path: "features/a.feature", text: "nonsense" }, SourceFile { path: "features/b.feature", text: "# empty\n" }], [], mut issues)
+    assert made.is_empty() && issues.len() == 1 && issues[0].at.path == "features/a.feature"
+}

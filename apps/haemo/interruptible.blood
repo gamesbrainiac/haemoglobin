@@ -1,0 +1,61 @@
+/// Runs programs in a way that a signal can stop.
+namespace haemo.cli
+
+/// How long to wait for output before looking for a signal again.
+const SIGNAL_CHECK_NS: u64 = 50000000
+
+/// How long a program gets to stop by itself before it is killed.
+const STOP_NS: u64 = 3000000000
+
+/// The signals that end `haemo watch`.
+priv fn stop_signals() -> Vec<std.sys.Signal> { [.Int, .Term, .Hup] }
+
+/// Like the layer around it, but Ctrl-C stops the program that is running, and `run_status` then fails.
+layer Interruptible: std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        // Several threads may use a `Process`, but not `Signals`, so the layer cannot ask for it.
+        provide { std.sys.Signals.Live } { run_until_signal(cmd)? }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { std.sys.Process.self_path()? }
+    fn pid() -> u32 { std.sys.Process.pid() }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { std.sys.Process.kill(pid, sig)? }
+    fn ignore_sigpipe() { std.sys.Process.ignore_sigpipe() }
+    fn exit(code: u8) { std.sys.Process.exit(code) }
+}
+
+priv fn run_until_signal(cmd: std.sys.Command) -> std.sys.Output needs { std.sys.Process, std.sys.Signals } fails { std.sys.IoError } {
+    let signals = std.sys.Signals.open(stop_signals())?
+    defer { std.sys.Signals.close(move signals) ?? () }
+    // In a group of its own, the program does not get the Ctrl-C of the terminal. We pass it on, so
+    // that it works in the same way for signals that only we get.
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: false,
+    })?
+    let out = std.bytes.Bytes.new()
+    loop {
+        if (std.sys.Signals.try_recv(signals) ?? .None).is_some() {
+            stop_child(move child)
+            fail std.sys.IoError { kind: .Other { code: std.os.EINTR }, path: cmd.program.clone() }
+        }
+        // It is over when there is no more output. Errors are kept by the child until it is closed.
+        let n = try { child.read_stdout_within(mut out, SIGNAL_CHECK_NS)? } catch {
+            std.sys.IoError { kind, .. } => {
+                if kind == .TimedOut || kind == .WouldBlock { continue }
+                0
+            }
+        }
+        if n == 0 { break }
+    }
+    let end = std.sys.IoChild.close(move child)?
+    end.stdout = "${out.to_str() ?? ""}${end.stdout}"
+    end
+}
+
+/// Blood stops its tests when it gets SIGTERM, but not when it is killed: they have a process group of
+/// their own. SIGINT would not always do, because programs that a script starts in the background ignore
+/// it, and so do the programs that those start.
+priv fn stop_child(move child: std.sys.IoChild) needs { std.sys.Process } {
+    std.sys.Process.kill(child.pid().to_u64(), std.os.SIGTERM) ?? ()
+    let _ = child.wait_within(STOP_NS) ?? .None
+    std.sys.IoChild.abort(move child)
+}

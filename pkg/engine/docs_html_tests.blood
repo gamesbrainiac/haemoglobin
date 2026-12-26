@@ -1,0 +1,55 @@
+/// The expected pages are in testdata/docs. A test that fails writes the new page next to them.
+namespace haemo.engine
+
+priv fn is_expected_page(name: str, got: str) -> bool needs { std.sys.Fs } {
+    let path = "testdata/docs/$name"
+    if (std.sys.Fs.read_text(path) ?? "") == got { return true }
+    std.sys.write_text("$path.new", got) ?? ()
+    false
+}
+
+test "[living-docs] Text is escaped" {
+    provide { std.sys.Host } {
+        let text = docs_page(docs_of(DOCS_FEATURE, docs_results())[0])
+        assert is_expected_page("page.html", text)
+        assert text.contains("I add &lt;script&gt;alert(1)&lt;/script&gt;") && !text.contains("<script")
+        assert text.contains("A &lt;b&gt;bold&lt;/b&gt; claim.") && text.contains("<td>&quot;price&quot;</td>") && text.contains("<h1>Cart &amp; co</h1>")
+        assert docs_index("a<b", docs_of(DOCS_FEATURE, [])).contains("<title>a&lt;b: features</title>")
+    }
+}
+
+test "[living-docs] Failed step in the docs" {
+    let text = docs_page(docs_of(DOCS_FEATURE, docs_results())[0])
+    assert text.contains("<li class=\"failed\"><span class=\"keyword\">When</span> <span>I pay 1</span> <span class=\"status failed\"><span aria-hidden=\"true\">✗</span> failed</span>\n")
+    assert text.contains("<pre class=\"message\">total: wanted &lt;1&gt; &amp; got 2</pre>")
+    assert text.contains("Last run <time datetime=\"1970-01-01T00:00:01Z\">1970-01-01 00:00 UTC</time>")
+}
+
+test "a failed background step, a hook and the inputs of a property are shown" {
+    let saved = docs_results()
+    saved[0].cases[0].fail_step(0, "no cart")
+    saved[0].cases[0].status = .Failed
+    let text = docs_page(docs_of(DOCS_FEATURE, saved)[0])
+    assert text.contains("<pre class=\"message\">no cart</pre>")
+    saved[0].cases[0].set_all(.Failed)
+    saved[0].cases[0].hook = .Some(HookFailure { phase: "after", function: "cart.close", function_at: "", message: "<busy>" })
+    saved[0].cases[0].property = .Some(PropertyResult { tried: 0, inputs: [InputValue { name: "n", value: "\"<\"" }], reduced: true, replay: "" })
+    let other = docs_page(docs_of(DOCS_FEATURE, saved)[0])
+    assert other.contains("The @after hook <code>cart.close</code> failed:") && other.contains("&lt;busy&gt;")
+    assert other.contains("the smallest that were found:</p>\n") && other.contains("<pre>n = &quot;&lt;&quot;</pre>")
+}
+
+test "[living-docs] Status without colour" {
+    let words = [s.word() for s in DOCS_STATUSES]
+    for i in 0..DOCS_STATUSES.len() { assert status_badge(DOCS_STATUSES[i]).ends_with("</span> ${words[i]}</span>") }
+    provide { std.sys.Host } {
+        let text = docs_index("shop", docs_of(DOCS_FEATURE, docs_results()))
+        assert is_expected_page("index.html", text)
+        assert text.contains("<span>1 <span class=\"status passed\"><span aria-hidden=\"true\">✓</span> passed</span></span>")
+        assert text.contains("data-tags=\"@shop @smoke\" data-status=\"passed\"") && text.contains("href=\"features/shop/my%20cart.html#line-11\"")
+    }
+}
+
+test "links escape what a browser would read differently" {
+    assert link_path("features/50% off?/é #1.html") == "features/50%25%20off%3F/%C3%A9%20%231.html"
+}

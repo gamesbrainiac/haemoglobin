@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>shop: features</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f7f8fa; --sheet: #ffffff; --ink: #1c2430; --quiet: #55606f; --line: #d9dee5;
+  --link: #1d4f9c; --chip: #e9edf3; --passed: #17683a; --failed: #b0261c; --skipped: #745000;
+  --failed-sheet: #fdf0ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #12161c; --sheet: #1a2029; --ink: #e4e9f0; --quiet: #a3aebd; --line: #323b48;
+    --link: #8fb8f6; --chip: #283140; --passed: #72cf98; --failed: #ff9d92; --skipped: #e2bd62;
+    --failed-sheet: #33201f;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0 auto; padding: 2rem 1.25rem 5rem; max-width: 52rem; background: var(--page); color: var(--ink);
+  font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-wrap: anywhere;
+}
+a { color: var(--link); text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; border-radius: 2px; }
+h1 { font-size: 2rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0.25rem 0 0.75rem; text-wrap: balance; }
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 0; }
+h3 { font-size: 1.1rem; line-height: 1.35; margin: 0; }
+p { margin: 0.5rem 0; max-width: 42rem; white-space: pre-line; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875em; }
+pre { margin: 0.4rem 0; white-space: pre-wrap; }
+.kind { color: var(--quiet); font-size: 0.875rem; }
+.path { color: var(--quiet); }
+.tag { display: inline-block; background: var(--chip); border-radius: 0.25rem; padding: 0 0.4rem; font-size: 0.8125rem; }
+.status { font-weight: 600; font-size: 0.875rem; white-space: nowrap; color: var(--quiet); }
+.status.passed { color: var(--passed); }
+.status.failed { color: var(--failed); }
+.status.skipped { color: var(--skipped); }
+.rule { margin-top: 3rem; padding-top: 1.5rem; border-top: 2px solid var(--line); }
+.block { background: var(--sheet); border: 1px solid var(--line); border-radius: 0.5rem; padding: 1rem 1.25rem; margin: 1.25rem 0; }
+.block.background { background: none; border-style: dashed; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; align-items: baseline; }
+.about { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; margin: 0.25rem 0; color: var(--quiet); font-size: 0.875rem; }
+.steps { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+.steps > li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr) auto; gap: 0 0.75rem; padding: 0.2rem 0; }
+.steps .keyword { text-align: right; color: var(--quiet); }
+.steps .more { grid-column: 2 / -1; }
+.steps > li.failed { background: var(--failed-sheet); border-radius: 0.25rem; }
+.message { border-left: 3px solid var(--failed); padding: 0.25rem 0.75rem; }
+.problem { background: var(--failed-sheet); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-top: 1rem; }
+.problem h3, .problem h4 { font-size: 1rem; margin: 0; }
+.scroll { overflow-x: auto; margin: 0.5rem 0; }
+table { border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+caption { text-align: left; color: var(--quiet); font-size: 0.875rem; padding-bottom: 0.25rem; }
+th, td { text-align: left; border: 1px solid var(--line); padding: 0.2rem 0.65rem; overflow-wrap: normal; }
+th { background: var(--chip); font-weight: 600; }
+form { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: end; margin: 1.5rem 0 0.5rem; }
+label { display: grid; gap: 0.2rem; font-size: 0.875rem; color: var(--quiet); }
+label.wide { flex: 1 1 14rem; }
+input, select, button {
+  font: inherit; font-size: 1rem; color: var(--ink); background: var(--sheet); border: 1px solid var(--quiet);
+  border-radius: 0.35rem; padding: 0.35rem 0.6rem; min-height: 2.4rem; width: 100%;
+}
+button { width: auto; cursor: pointer; }
+.feature { margin-top: 2rem; }
+.scenarios { list-style: none; margin: 0.5rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+.scenarios > li { display: flex; flex-wrap: wrap; gap: 0.1rem 0.75rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.scenarios .name { flex: 1 1 16rem; }
+@media (max-width: 34rem) {
+  .steps > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .steps .keyword { grid-column: 1 / -1; text-align: left; font-size: 0.875rem; }
+  .steps .more { grid-column: 1 / -1; }
+}
+@media print { form { display: none; } .block { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<p class="kind">shop</p>
+<h1>Features</h1>
+<div class="about"><span>1 feature, 3 scenarios</span> <span>1 <span class="status passed"><span aria-hidden="true">✓</span> passed</span></span> <span>1 <span class="status failed"><span aria-hidden="true">✗</span> failed</span></span> <span>1 <span class="status none"><span aria-hidden="true">○</span> not run</span></span></div>
+<form id="filters" role="search" aria-label="Scenarios" hidden>
+<label class="wide">Text<input id="text" type="search" autocomplete="off"></label>
+<label>Tag<select id="tag"><option value="">Any</option><option>@big</option><option>@shop</option><option>@smoke</option></select></label>
+<label>Status<select id="status"><option value="">Any</option><option>passed</option><option>failed</option><option>skipped</option><option>no result</option><option>not run</option></select></label>
+<button type="reset">Clear filters</button>
+</form>
+<p id="shown" role="status"></p>
+<section class="feature">
+<h2><a href="features/shop/my%20cart.html">Cart &amp; co</a></h2>
+<code class="path">features/shop/my cart.feature</code>
+<ul class="scenarios">
+<li data-text="Cart &amp; co &gt; Adding" data-tags="@shop @smoke" data-status="passed">
+<a class="name" href="features/shop/my%20cart.html#line-11">Adding</a> <span class="tags"><span class="tag">@shop</span> <span class="tag">@smoke</span></span> <span class="status passed"><span aria-hidden="true">✓</span> passed</span>
+</li>
+<li data-text="Cart &amp; co &gt; Totals add up &gt; Paying &lt;n&gt;" data-tags="@shop @big" data-status="failed">
+<a class="name" href="features/shop/my%20cart.html#line-23">Totals add up &gt; Paying &lt;n&gt;</a> <span class="tags"><span class="tag">@shop</span> <span class="tag">@big</span></span> <span class="status failed"><span aria-hidden="true">✗</span> failed</span>
+</li>
+<li data-text="Cart &amp; co &gt; Totals add up &gt; Nothing" data-tags="@shop" data-status="not run">
+<a class="name" href="features/shop/my%20cart.html#line-39">Totals add up &gt; Nothing</a> <span class="tags"><span class="tag">@shop</span></span> <span class="status none"><span aria-hidden="true">○</span> not run</span>
+</li>
+</ul>
+</section>
+</main>
+<script>
+const form = document.getElementById('filters')
+const shown = document.getElementById('shown')
+const rows = [...document.querySelectorAll('.scenarios > li')]
+const [text, tag, status] = ['text', 'tag', 'status'].map((id) => document.getElementById(id))
+function apply() {
+  const wanted = text.value.trim().toLowerCase()
+  const filtering = Boolean(wanted || tag.value || status.value)
+  let count = 0
+  for (const row of rows) {
+    const { text: name, tags, status: result } = row.dataset
+    row.hidden = !(name.toLowerCase().includes(wanted)
+      && (!tag.value || tags.split(' ').includes(tag.value))
+      && (!status.value || result === status.value))
+    if (!row.hidden) count += 1
+  }
+  for (const section of document.querySelectorAll('.feature')) {
+    section.hidden = filtering && !section.querySelector('.scenarios > li:not([hidden])')
+  }
+  shown.textContent = filtering ? count + ' of ' + rows.length + ' scenarios' : ''
+}
+form.addEventListener('input', apply)
+form.addEventListener('submit', (event) => event.preventDefault())
+form.addEventListener('reset', () => setTimeout(apply))
+window.addEventListener('pageshow', apply)
+form.hidden = false
+</script>
+</body>
+</html>

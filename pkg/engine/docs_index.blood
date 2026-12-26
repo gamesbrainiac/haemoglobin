@@ -1,0 +1,92 @@
+/// The index of the docs: every scenario of every feature, with filters. The filters need a script, so
+/// they only show up when it runs. Without it, everything is listed.
+namespace haemo.engine
+
+/// The HTML of the index. `project` is the name of the package.
+pub fn docs_index(project: str, all: Vec<DocsFeature>) -> str {
+    let l = Lines.new()
+    open_page(mut l, "$project: features")
+    l.add("<main>")
+    l.add("<p class=\"kind\">${escape_html(project)}</p>")
+    l.add("<h1>Features</h1>")
+    let totals: Vec<str> = []
+    let count: u64 = 0
+    for wanted in DOCS_STATUSES {
+        let n: u64 = 0
+        for f in all { for g in f.groups { for s in g.scenarios { if s.status() == wanted { n += 1 } } } }
+        count += n
+        if n > 0 { totals.push("<span>$n ${status_badge(wanted)}</span>") }
+    }
+    l.add("<div class=\"about\"><span>${counted(all.len(), "feature")}, ${counted(count, "scenario")}</span> ${std.text.join(totals, " ")}</div>")
+    add_filters(mut l, all)
+    for f in all { add_index_feature(mut l, f) }
+    if all.is_empty() { l.add("<p>There are no features yet.</p>") }
+    l.add("</main>")
+    l.add("<script>")
+    l.add(FILTER_SCRIPT)
+    l.add("</script>")
+    close_page(mut l)
+    l.text
+}
+
+priv fn add_filters(mut l: Lines, all: Vec<DocsFeature>) {
+    let tags: Vec<str> = []
+    for f in all { for g in f.groups { for s in g.scenarios { add_new(mut tags, s.tags) } } }
+    tags.sort()
+    l.add("<form id=\"filters\" role=\"search\" aria-label=\"Scenarios\" hidden>")
+    l.add("<label class=\"wide\">Text<input id=\"text\" type=\"search\" autocomplete=\"off\"></label>")
+    l.add("<label>Tag<select id=\"tag\"><option value=\"\">Any</option>${std.text.join(["<option>${escape_html(t)}</option>" for t in tags], "")}</select></label>")
+    l.add("<label>Status<select id=\"status\"><option value=\"\">Any</option>${std.text.join(["<option>${s.word()}</option>" for s in DOCS_STATUSES], "")}</select></label>")
+    l.add("<button type=\"reset\">Clear filters</button>")
+    l.add("</form>")
+    l.add("<p id=\"shown\" role=\"status\"></p>")
+}
+
+priv fn add_index_feature(mut l: Lines, f: DocsFeature) {
+    let link = link_path(f.page)
+    l.add("<section class=\"feature\">")
+    let suite = if f.suite.is_empty() { "" } else { "<span class=\"kind\">${escape_html(f.suite)}</span> " }
+    let name = if f.feature.name.is_empty() { f.path.clone() } else { f.feature.name.clone() }
+    l.add("<h2>$suite<a href=\"$link\">${escape_html(name)}</a></h2>")
+    l.add("<code class=\"path\">${escape_html(f.path)}</code>")
+    l.add("<ul class=\"scenarios\">")
+    for g in f.groups {
+        for s in g.scenarios {
+            let title = if g.rule is .Some(r) { "${r.name} > ${s.scenario.name}" } else { s.scenario.name.clone() }
+            // The text filter looks in the names of the feature, the rule and the scenario.
+            l.add("<li data-text=\"${escape_html("$name > $title")}\" data-tags=\"${escape_html(std.text.join(s.tags, " "))}\" data-status=\"${s.status().word()}\">")
+            l.add("<a class=\"name\" href=\"$link#line-${s.scenario.at.line}\">${escape_html(title)}</a> ${tag_list(s.tags)} ${status_badge(s.status())}")
+            l.add("</li>")
+        }
+    }
+    l.add("</ul>")
+    l.add("</section>")
+}
+
+const FILTER_SCRIPT: str = """
+    const form = document.getElementById('filters')
+    const shown = document.getElementById('shown')
+    const rows = [...document.querySelectorAll('.scenarios > li')]
+    const [text, tag, status] = ['text', 'tag', 'status'].map((id) => document.getElementById(id))
+    function apply() {
+      const wanted = text.value.trim().toLowerCase()
+      const filtering = Boolean(wanted || tag.value || status.value)
+      let count = 0
+      for (const row of rows) {
+        const { text: name, tags, status: result } = row.dataset
+        row.hidden = !(name.toLowerCase().includes(wanted)
+          && (!tag.value || tags.split(' ').includes(tag.value))
+          && (!status.value || result === status.value))
+        if (!row.hidden) count += 1
+      }
+      for (const section of document.querySelectorAll('.feature')) {
+        section.hidden = filtering && !section.querySelector('.scenarios > li:not([hidden])')
+      }
+      shown.textContent = filtering ? count + ' of ' + rows.length + ' scenarios' : ''
+    }
+    form.addEventListener('input', apply)
+    form.addEventListener('submit', (event) => event.preventDefault())
+    form.addEventListener('reset', () => setTimeout(apply))
+    window.addEventListener('pageshow', apply)
+    form.hidden = false
+    """

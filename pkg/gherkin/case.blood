@@ -20,9 +20,19 @@ pub struct Case {
     pub line: u64
     /// The line of the example row, for an outline.
     pub row_line: Option<u64>
+    /// The cells of the example row, with the names of their columns.
+    pub values: Vec<ExampleValue>
     /// The lines that the whole scenario covers, from its tags to its last example row.
     pub first_line: u64
     pub last_line: u64
+}
+
+/// A cell of an example row.
+@derive(Eq, Show)
+pub struct ExampleValue {
+    pub column: str
+    pub at: Pos
+    pub value: str
 }
 
 @derive(Eq, Show)
@@ -37,6 +47,8 @@ pub struct CaseStep {
     pub original: str
     /// The argument with example values filled in.
     pub argument: Argument
+    /// The columns that have a placeholder in the argument.
+    pub argument_columns: Vec<str>
 }
 
 /// The cases of a document, in the order written.
@@ -118,6 +130,7 @@ priv fn build(place: Place, s: Scenario, tags: Vec<str>, header: Row, row: Row, 
         empty: s.steps.is_empty(),
         line: s.at.line,
         row_line,
+        values: [ExampleValue { column: header.cells[i].value.clone(), at: row.cells[i].at, value: row.cells[i].value.clone() } for i in 0..header.cells.len()],
         first_line: covered.0,
         last_line: covered.1,
     }
@@ -166,6 +179,15 @@ priv fn case_step(step: Step, header: Row, row: Row, mut last: StepKind) -> Case
         text: fill(step.text, header, row),
         original: step.text.clone(),
         argument,
+        argument_columns: [c.value.clone() for c in header.cells if argument_has(step.argument, "<${c.value}>")],
+    }
+}
+
+priv fn argument_has(a: Argument, part: str) -> bool {
+    match a {
+        .None => false,
+        .Doc(d) => d.content.contains(part) || d.media_type.contains(part),
+        .Table(rows) => rows.any({ r => r.cells.any({ c => c.value.contains(part) }) }),
     }
 }
 

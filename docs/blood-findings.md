@@ -49,7 +49,8 @@ test "slow" { let n: u64 = 0
 
 - **`blood --json test --list`** has the same shape: names in `choices[]`, skipped tests in
   `exclusions[]`.
-- **Tests run in the workspace root**, so `testdata/...` paths work from any package.
+- **Tests run in the folder that `blood test` was started in.** From the workspace root, `testdata/...` paths
+  work for any package.
 - **A package with `caps: []` can read files in its tests** if it sets `test_caps: [.Fs]`. The test
   still writes `provide { std.sys.Host }`.
 
@@ -118,7 +119,20 @@ first failure is the one reported.
 
 - `test "x" (seed: u64, mut t: std.Tape)` runs seeds 0 to 7 in the VM and shrinks failures. A bound
   of 40 broken at 535 shrank to 41.
-- `detail` keeps the original values. The shrunk values appear only when `rerun` is executed.
+- `detail` has the original values the first time. On later runs Blood remembers the failure, and `detail`
+  may already have the shrunk ones. Running `rerun` always gives those.
+- **`rerun` is `blood test --replay 'bt1_…' --engine vm`** for a failed property, quoted for a POSIX shell.
+  `--json` can be added, and the output has the usual shape. A replay that passes has `stop: Complete`.
+  Ordinary failed tests have a `rerun` too, without `--replay`, and so has a property that timed out.
+- **A bad replay token** gives `{"ok":false,"error":"bad_operand",…}`, without `choices`.
+- **`observation.ran` is the number of inputs tried**, 8 by default, also for cached results. It is 1 for a
+  failure.
+- **`--seeds N` leaves out ordinary tests**, with `not a seeded test` in `exclusions[]`. It exits 2 if there
+  is nothing else.
+- Failures through `fail_msg` shrink like any other.
+- **In the VM a trap's `detail` is only its name**, such as `division_by_zero`. The functions are in
+  `observation.frames[].symbol`. Frames show integers, but of text only the length.
+- `Tape.utf8(max)` counts characters. `int_span` shrinks towards 0, and `uint_span` towards the low end.
 - **`dbg` and host access are refused** ("host effects require native execution"). `MemFs` works.
 
 ## Finding step functions
@@ -138,6 +152,12 @@ first failure is the one reported.
 - **`\d` in `regex` matches digits of every script**, such as `٣`. Write `[0-9]` for numbers.
 - **`diff` needs `allow_ffi: true` and ten `allow_callbacks` entries** in every project that uses it,
   although it needs no host access. `pkg/haemo` has its own small line comparison instead.
+- **`watch` needs its rights in three places:** `caps: [.Clock, .Env, .Fs], allow_ffi: true` on the `Dep`, a
+  `Grant` for `["watch", "walk"]` in `workspace.blood`, and `ffi: .Some { value: Ffi {} }` in the package that
+  uses it. If the workspace root is a package too, its own `caps` must include all three.
+- **`watch` on macOS** reports absolute paths without symbolic links (`/private/tmp`, not `/tmp`). An edit of
+  an existing file can be a `Create`. When a folder is renamed, there are events for the folder only, and
+  none for the files in it.
 - **`yaml` works with `caps: []`.** We use it only in tests.
 - `blood pkg lock` writes `package.lock` at the workspace root. Commit it.
 
@@ -149,6 +169,12 @@ first failure is the one reported.
   does not say so.
 - **`std.test.tmp_root()` can be the same folder for tests that run together.** Use
   `std.test.TempDir.with_prefix`, and `keep` to get the path as text.
+- **`blood test` runs each test program in a process group of its own.** On SIGINT, SIGTERM or SIGHUP it stops
+  them. If it is killed, or its whole group is, they keep running.
+- **SIGINT does nothing if it was ignored** when Blood started, as it is for programs that a shell script
+  starts with `&`. SIGTERM works then too.
+- **A layer for a `shareable` service cannot need `std.sys.Signals`**, which is not shareable. Provide
+  `std.sys.Signals.Live` inside its functions.
 - **Tests see the environment variables** that `blood test` was started with.
 
 ## Language details that caught us out

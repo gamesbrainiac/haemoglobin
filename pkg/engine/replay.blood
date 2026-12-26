@@ -1,0 +1,90 @@
+/// Runs of properties: with how many inputs, and once more with the smallest ones that fail.
+namespace haemo.engine
+
+/// Splits `picked` into the properties and the other cases.
+pub fn split_properties(plans: Vec<SuitePlan>, picked: Vec<PickedFile>) -> (Vec<PickedFile>, Vec<PickedFile>) {
+    let properties: Vec<PickedFile> = []
+    let others: Vec<PickedFile> = []
+    for p in picked {
+        let f = plans[p.suite].plan.files[p.file].clone()
+        let mine = [i for i in p.cases if f.cases[i].bound.tags.property]
+        let rest = [i for i in p.cases if !f.cases[i].bound.tags.property]
+        if !mine.is_empty() { properties.push(PickedFile { suite: p.suite, file: p.file, cases: mine }) }
+        if !rest.is_empty() { others.push(PickedFile { suite: p.suite, file: p.file, cases: rest }) }
+    }
+    (properties, others)
+}
+
+/// What `output` says about the picked cases. More tests may have run, because whole files are.
+/// Refusals are kept, since they may be about the run as a whole.
+pub fn only_picked(plans: Vec<SuitePlan>, picked: Vec<PickedFile>, output: TestOutput) -> TestOutput {
+    let names: Set<str> = []
+    for p in picked { for i in p.cases { let _ = names.insert(plans[p.suite].plan.files[p.file].test_name(i)) } }
+    TestOutput {
+        results: [r.clone() for r in output.results if names.contains(r.name)],
+        skipped: [s.clone() for s in output.skipped if names.contains(s.name)],
+        refused: output.refused.clone(),
+    }
+}
+
+/// Adds what `more` says to `out`.
+pub fn TestOutput.join(mut out: TestOutput, more: TestOutput) {
+    for r in more.results { out.results.push(r.clone()) }
+    for s in more.skipped { out.skipped.push(s.clone()) }
+    for r in more.refused { out.refused.push(r.clone()) }
+}
+
+/// The arguments that make `blood` run `t` again with its smallest inputs, if it is a failed property
+/// that Blood has reduced. They come from the command that Blood gives, which is all we know of its
+/// tokens.
+pub fn replay_arguments(t: TestResult) -> Option<Vec<str>> {
+    // After a timeout, the command is only a slower way to see another timeout.
+    if t.rerun.is_empty() || t.stop == "Complete" || t.stop == "Timeout" { return .None }
+    let words = split_words(t.rerun)
+    // Other failed tests have a command too, but without a replay there is nothing smaller to see.
+    if !words.contains("--replay") || words[0] != "blood" || words[1] != "test" { return .None }
+    .Some([w.clone() for w in words.slice(1, words.len())])
+}
+
+/// Takes over the failure of a replay. If the replay did not fail, the first failure stays, and there
+/// is no command that would show it.
+pub fn TestResult.take_replay(mut t: TestResult, replayed: TestOutput) {
+    for r in replayed.results {
+        if r.name != t.name || r.stop == "Complete" { continue }
+        t.stop = r.stop.clone()
+        t.detail = r.detail.clone()
+        t.functions = r.functions.clone()
+        t.reduced = true
+        return
+    }
+    t.rerun = ""
+}
+
+/// The words of a shell command. It knows single quotes and backslashes, which is what Blood writes.
+priv fn split_words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let started = false
+    let quoted = false
+    let escaped = false
+    for c in line.chars() {
+        if escaped {
+            std.text.push_char(mut word, c)
+            escaped = false
+        } else if c == '\'' {
+            quoted = !quoted
+            started = true
+        } else if c == '\\' && !quoted {
+            escaped = true
+            started = true
+        } else if c == ' ' && !quoted {
+            if started { out.push(std.mem.take(mut word)) }
+            started = false
+        } else {
+            std.text.push_char(mut word, c)
+            started = true
+        }
+    }
+    if started { out.push(word) }
+    out
+}

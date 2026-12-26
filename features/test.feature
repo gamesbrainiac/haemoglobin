@@ -74,7 +74,7 @@ Feature: Running tests
     Then it exits with 1
     And the file "out/junit.xml" contains "tests=\"3\" failures=\"1\" errors=\"0\""
     And the file "out/cucumber.json" contains "\"error_message\": \"items: wanted 3, got 4\""
-    And the file ".haemo/last-run.json" contains "\"version\":1"
+    And the file ".haemo/last-run.json" contains "\"version\":2"
 
   Scenario: A step file that does not compile
     When I change "w.items += n" to "w.items += true" in "steps/shop.blood"

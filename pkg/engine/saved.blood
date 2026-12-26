@@ -2,7 +2,7 @@
 namespace haemo.engine
 
 /// The version of the file's format. A change that older readers would get wrong needs a new number.
-const SAVED_VERSION: u64 = 1
+const SAVED_VERSION: u64 = 2
 
 @derive(std.Json)
 struct SavedRun {

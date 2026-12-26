@@ -19,6 +19,7 @@ pub fn join_results(plans: Vec<SuitePlan>, picked: Vec<PickedFile>, output: Test
             if (try results.get(name)) is .Ok(at) {
                 r.elapsed_ms = output.results[at].elapsed_ms
                 read_outcome(mut r, c, output.results[at])
+                if f.cases[i].bound.tags.property { r.property = .Some(read_property(output.results[at])) }
             } else if (try skips.get(name)) is .Ok(at) {
                 r.set_all(.Skipped)
                 r.message = output.skipped[at].why.clone()
@@ -75,6 +76,7 @@ priv fn blank_result(c: Catalogue, f: PlannedFile, index: u64, now: i64) -> Case
         message: "",
         hook: .None,
         steps,
+        property: .None,
         elapsed_ms: .None,
         ran_at: now,
     }
@@ -103,6 +105,7 @@ struct FailureLine {
     step: Option<u64>
     name: str
     detail: str
+    inputs: Option<Vec<InputValue>>
 }
 
 const FAILURE_MARKER: str = "haemo:v1:"
@@ -116,6 +119,13 @@ priv fn find_failure(detail: str) -> Option<FailureLine> {
         if (try std.json.decode<FailureLine>(text[FAILURE_MARKER.len()..])) is .Ok(f) { return .Some(f) }
     }
     .None
+}
+
+priv fn read_property(t: TestResult) -> PropertyResult {
+    if t.stop == "Complete" { return PropertyResult { tried: t.ran, inputs: [], reduced: false, replay: "" } }
+    let out = PropertyResult { tried: 0, inputs: [], reduced: t.reduced, replay: t.rerun.clone() }
+    if find_failure(t.detail) is .Some(f) { if f.inputs is .Some(inputs) { out.inputs = inputs.clone() } }
+    out
 }
 
 priv fn read_outcome(mut r: CaseResult, c: Catalogue, t: TestResult) {
@@ -145,7 +155,8 @@ priv fn read_outcome(mut r: CaseResult, c: Catalogue, t: TestResult) {
     }
     // A trap or a bare `assert`. Blood names the function that it happened in.
     let message = clean_detail(t.detail)
-    let named = [i for i in 0..count if names_function(t.detail, r.steps[i].function)]
+    let trail = "${t.detail}\n${std.text.join(t.functions, "\n")}"
+    let named = [i for i in 0..count if names_function(trail, r.steps[i].function)]
     if named.len() == 1 {
         r.fail_step(named[0], message)
     } else {

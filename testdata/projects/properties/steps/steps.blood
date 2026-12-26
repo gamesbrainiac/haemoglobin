@@ -1,0 +1,50 @@
+/// Steps for properties that hold, and for ones that fail in every way a property can.
+namespace properties.steps
+
+/// @world
+pub struct World {
+    pub total: u64
+    pub balance: i64
+    pub name: str
+}
+
+pub fn World.new() -> World { World { total: 0, balance: 0, name: "" } }
+
+/// @when I add {int}
+pub fn add(mut w: World, n: u64) { w.total += n }
+
+/// @then the total is at least {int}
+pub fn at_least(mut w: World, n: u64) fails { haemo.Mismatch } { haemo.is_true("total >= $n", w.total >= n)? }
+
+/// @then the total is at most {int}
+pub fn at_most(mut w: World, n: u64) fails { haemo.Mismatch } { haemo.is_true("total <= $n", w.total <= n)? }
+
+/// @when the balance changes by {int}
+pub fn change(mut w: World, by: i32) { w.balance += by.to_i64() }
+
+/// @then the balance is from {int} to {int}
+pub fn balance_between(mut w: World, low: i64, high: i64) fails { haemo.Mismatch } {
+    haemo.is_true("$low <= balance <= $high", low <= w.balance && w.balance <= high)?
+}
+
+/// @param size: small | large
+pub fn read_size(text: str) -> u64 { if text == "small" { 1 } else { 10 } }
+
+/// @when I add a {size} one called {string}
+pub fn add_named(mut w: World, size: u64, move name: str) {
+    w.total += size
+    w.name = move name
+}
+
+/// @then its name has at most {int} characters
+pub fn name_length(mut w: World, most: u64) fails { haemo.Mismatch } {
+    let n: u64 = 0
+    for _ in w.name.chars() { n += 1 }
+    haemo.is_true("$n characters <= $most", n <= most)?
+}
+
+/// @then the total divides {int}
+pub fn divides(mut w: World, n: u64) { w.total = n / (w.total - w.total) }
+
+/// @then there is a file {word}
+pub fn has_file(mut w: World, path: str) needs { std.sys.Fs } fails { std.sys.IoError } { let _ = std.sys.Fs.read(path)? }

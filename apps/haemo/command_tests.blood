@@ -7,7 +7,7 @@ struct Ran {
     err: str
 }
 
-priv fn haemo_run(args: Vec<str>) -> Ran needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
+priv fn haemo_run(args: Vec<str>) -> Ran needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
     std.sys.Stdio.Capture.clear_stdout()
     std.sys.Stdio.Capture.clear_stderr()
     let code = run(args)
@@ -225,7 +225,7 @@ test "unknown commands exit 2 and help exits 0" {
         assert haemo_run([]).code == 2
         let help = haemo_run(["--help"])
         assert help.code == 0
-        for command in ["init", "generate", "check", "steps", "test"] { assert help.out.contains("  $command ") }
+        for command in ["init", "generate", "check", "docs", "steps", "test", "watch"] { assert help.out.contains("  $command ") }
         assert haemo_run(["--version"]).out.contains("0.1.0")
     }
 }

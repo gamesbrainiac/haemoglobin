@@ -115,3 +115,28 @@ test "Checkout > Printing a receipt" {
 @tag("checkout")
 @skip("tagged @wip")
 test "Checkout > Paying by card" { std.test.fail_msg("tagged @wip") }
+
+priv fn case_42(input_1: u64, input_2: u64) fails { haemo.StepFailure } {
+    let w = cart.steps.World.new()
+    // 36: Given an item that costs int(0, 100000) pence
+    cart.steps.item_costing(mut w, input_1)
+    // 37: And a discount of int(0, 90)%
+    try { cart.steps.discount(mut w, input_2)? } catch {
+        e => fail haemo.step_failure("features/checkout.feature:37", 1, "$e")
+    }
+    // 38: Then the total is at most int(0, 100000) pence
+    try { cart.steps.total_at_most(mut w, input_1)? } catch {
+        e => fail haemo.step_failure("features/checkout.feature:38", 2, "$e")
+    }
+}
+
+@tag("checkout")
+test "Checkout > A discount never raises the total #1" (seed: u64, mut t: std.Tape) {
+    // <price>: int(0, 100000)
+    let input_1 = haemo.draw_u64(mut t, 0, 100000)
+    // <percent>: int(0, 90)
+    let input_2 = haemo.draw_u64(mut t, 0, 90)
+    provide { std.sys.MemFs } {
+        try { case_42(input_1, input_2)? } catch { e => std.test.fail_msg(e.report_inputs("features/checkout.feature:42", [haemo.Input { name: "price", value: "$input_1" }, haemo.Input { name: "percent", value: "$input_2" }])) }
+    }
+}

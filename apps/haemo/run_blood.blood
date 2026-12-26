@@ -28,13 +28,43 @@ priv fn test_targets(plans: Vec<haemo.engine.SuitePlan>, picked: Vec<haemo.engin
     if length > MAX_NAMES { files } else { out }
 }
 
-/// Runs the picked cases in the project's folder. It stops if Blood cannot be started, or if its
-/// output makes no sense.
-priv fn run_blood(p: Project, plans: Vec<haemo.engine.SuitePlan>, picked: Vec<haemo.engine.PickedFile>) -> haemo.engine.TestOutput needs { std.sys.Process } fails { Stop } {
-    let c = std.sys.command("blood")
+/// Runs the picked cases in the project's folder. With `seeds`, each property tries that many inputs.
+/// A property that fails is run once more, with the smallest inputs that Blood found.
+priv fn run_cases(p: Project, plans: Vec<haemo.engine.SuitePlan>, picked: Vec<haemo.engine.PickedFile>, seeds: Option<u64>) -> haemo.engine.TestOutput needs { std.sys.Process } fails { Stop } {
     // `--slowest` is what makes Blood report the time of each test.
-    c.args = ["--json", "test", "--slowest", "1000000"]
-    for t in test_targets(plans, picked) { c.args.push(t.clone()) }
+    let args: Vec<str> = ["test", "--slowest", "1000000"]
+    let out = haemo.engine.TestOutput { results: [], skipped: [], refused: [] }
+    if seeds is .Some(n) {
+        // With `--seeds`, Blood leaves out every test that is not a property, so those run on their own.
+        let (properties, others) = haemo.engine.split_properties(plans, picked)
+        if !others.is_empty() { out.join(haemo.engine.only_picked(plans, others, run_blood(p, with_targets(args, plans, others))?)) }
+        if !properties.is_empty() {
+            for a in ["--seeds", "$n"] { args.push(a.clone()) }
+            out.join(haemo.engine.only_picked(plans, properties, run_blood(p, with_targets(args, plans, properties))?))
+        }
+    } else {
+        out = haemo.engine.only_picked(plans, picked, run_blood(p, with_targets(args, plans, picked))?)
+    }
+    // Results that will not be reported need no replay.
+    if !out.refused.is_empty() { return out }
+    for r in mut out.results {
+        if haemo.engine.replay_arguments(r) is .Some(again) { r.take_replay(run_blood(p, again)?) }
+    }
+    out
+}
+
+priv fn with_targets(args: Vec<str>, plans: Vec<haemo.engine.SuitePlan>, picked: Vec<haemo.engine.PickedFile>) -> Vec<str> {
+    let out = args.clone()
+    for t in test_targets(plans, picked) { out.push(t.clone()) }
+    out
+}
+
+/// Runs `blood --json` with `args`, and reads its answer. It stops if Blood cannot be started, or if
+/// its output makes no sense.
+priv fn run_blood(p: Project, args: Vec<str>) -> haemo.engine.TestOutput needs { std.sys.Process } fails { Stop } {
+    let c = std.sys.command("blood")
+    c.args = ["--json"]
+    for a in args { c.args.push(a.clone()) }
     c.cwd = p.root.clone()
     let o = try { std.sys.Process.run_status(c)? } catch {
         std.sys.IoError { kind, .. } => {

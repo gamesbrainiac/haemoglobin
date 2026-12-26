@@ -7,7 +7,8 @@ namespace haemo.cli
 layer FakeBlood: std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         std.sys.write_text("asked.txt", "${cmd.program} ${std.text.join(cmd.args, "|")}")?
-        let answer = std.sys.Fs.read_text(ANSWER) ?? fail std.sys.IoError { kind: .NotFound, path: "blood" }
+        let from = if cmd.args.contains("--replay") { REPLAY } else { ANSWER }
+        let answer = std.sys.Fs.read_text(from) ?? fail std.sys.IoError { kind: .NotFound, path: "blood" }
         std.sys.Output { status: .Code { code: 1 }, stdout: answer, stderr: "", timed_out: false, elapsed_ms: 0 }
     }
     fn self_path() -> str fails { std.sys.IoError } { "haemo" }
@@ -18,14 +19,16 @@ layer FakeBlood: std.sys.Process needs { std.sys.Fs } {
 }
 
 const ANSWER: str = "answer.json"
+/// The answer to a replay.
+const REPLAY: str = "replay.json"
 
 /// What every command needs, without the real thing.
-bundle Simulated = { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture, std.sys.Clock.Fixed, FakeBlood }
+bundle Simulated = { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Test, std.os.Libc, FakeBlood }
 
 const TWO_CASES: str = "Feature: f\n  @smoke\n  Scenario: s\n    Given a cart\n  Scenario: t\n    Given a cart\n"
 
 priv fn choice_json(title: str, stop: str, detail: str) -> str {
-    "{\"name\":\"shop.haemo_gen.a.$title\",\"observation\":{\"stop\":\"$stop\",\"detail\":${std.json.encode(detail)}}}"
+    "{\"name\":\"shop.haemo_gen.a.$title\",\"observation\":{\"ran\":8,\"frames\":[],\"rerun\":\"${if stop == "Complete" { "" } else { "blood test x --engine native" }}\",\"stop\":\"$stop\",\"detail\":${std.json.encode(detail)}}}"
 }
 
 priv fn answer(choices: Vec<str>, refusals: str) needs { std.sys.Fs } {
@@ -229,5 +232,53 @@ test "paths are relative to the current folder, or to the project" {
         assert read_path(p, "/work/shop/features/b.feature").paths[0] == "features/b.feature"
         assert read_path(p, "features/b.feature:12").paths[1] == "features/b.feature"
         assert read_path(p, "features/b.feature:12").line == .Some(12)
+    }
+}
+
+const PROPERTY: str = "Feature: f\n  @property\n  Scenario Outline: p <n>\n    Given a cart\n    Examples:\n      | n |\n      | int(0, 9) |\n  Scenario: t\n    Given a cart\n"
+
+/// A failed property whose input was `value`.
+priv fn failed_property(value: u64) -> str {
+    let line = "assertion_failed: haemo:v1:{\"case\":\"\",\"at\":\"\",\"phase\":\"step\",\"step\":0,\"name\":\"\",\"detail\":\"too big\",\"inputs\":[{\"name\":\"n\",\"value\":\"$value\"}]}"
+    choice_json("f > p int(0, 9) #1", "Failed", line).replace("blood test x --engine native", "blood test --replay 'bt1 x' --engine vm")
+}
+
+test "a failed property is replayed once and shows the smallest inputs" {
+    provide { Simulated } {
+        put_project()
+        put("features/a.feature", PROPERTY)
+        answer([failed_property(9), choice_json("f > t", "Complete", "")], "")
+        put(REPLAY, "{\"choices\":[${failed_property(4)}],\"exclusions\":[],\"refusals\":[]}")
+        let r = haemo_run(["test"])
+        assert r.code == 1 && r.err.is_empty()
+        assert r.out.contains("  It fails with these inputs, the smallest that were found:\n      n = 4\n")
+        assert r.out.contains("  Replay these inputs: blood test --replay 'bt1 x' --engine vm\n")
+        assert get("asked.txt") == "blood --json|test|--replay|bt1 x|--engine|vm"
+        // The replay passes, so the first inputs are all there is.
+        put(REPLAY, "{\"choices\":[],\"exclusions\":[],\"refusals\":[]}")
+        let other = haemo_run(["test"])
+        assert other.out.contains("which were not reduced:\n      n = 9\n") && !other.out.contains("Replay these")
+    }
+}
+
+test "seeds are only for properties" {
+    provide { Simulated } {
+        put_project()
+        put("features/a.feature", PROPERTY)
+        answer([choice_json("f > p int(0, 9) #1", "Complete", ""), choice_json("f > t", "Complete", "")], "")
+        let r = haemo_run(["test", "--seeds", "100"])
+        assert r.code == 0 && r.out.contains("2 scenarios: 2 passed\n") && r.out.contains("1 property: 8 inputs tried\n")
+        assert get("asked.txt") == "blood --json|test|--slowest|1000000|--seeds|100|shop.haemo_gen.a.f > p int(0, 9) #1"
+        assert haemo_run(["test", "--seeds", "0"]).err.starts_with("--seeds: error: each property needs at least one input")
+    }
+}
+
+test "[property-scenarios] Step needs the real file system" {
+    provide { Simulated } {
+        put_project()
+        put("features/a.feature", PROPERTY)
+        answer([], "{\"name\":\"shop.haemo_gen.a.f > p int(0, 9) #1\",\"why\":\"host effects require native execution\"}")
+        let r = haemo_run(["test"])
+        assert r.code == 2 && r.err.starts_with("features/a.feature:7: error: ") && r.err.contains("f > p int(0, 9) #1\"") && r.err.contains("such as std.sys.MemFs")
     }
 }

@@ -23,6 +23,7 @@ priv fn sample_case(name: str, line: u64, status: Status, steps: Vec<StepResult>
         status,
         message: "",
         hook: .None,
+        property: .None,
         steps: steps.clone(),
         elapsed_ms: .None,
         ran_at: 1000,

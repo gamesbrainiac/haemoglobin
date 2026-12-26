@@ -28,6 +28,8 @@ pub fn console_report(r: Run, verbose: bool, p: Paint) -> str {
     let steps = r.step_totals()
     l.add("${counted(cases.all(), "scenario")}: ${p.status(cases.status(), "$cases")}")
     l.add("${counted(steps.all(), "step")}: $steps")
+    let (properties, tried) = r.property_totals()
+    if properties > 0 { l.add("${if properties == 1 { "1 property" } else { "$properties properties" }}: ${counted(tried, "input")} tried") }
     l.text
 }
 
@@ -37,6 +39,7 @@ priv fn counted(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n $
 
 priv fn write_listed_case(mut l: Lines, c: CaseResult, p: Paint) {
     let why = if c.status == .Skipped && !c.message.is_empty() { "  ${p.faint("skipped: ${c.message}")}" } else { "" }
+    if c.status == .Passed { if c.property is .Some(x) { why = "  ${p.faint("${counted(x.tried, "input")} tried")}" } }
     l.add("  ${mark(p, c.status)} ${c.name}$why")
     for s in c.steps { l.add("      ${step_line(s, p)}") }
 }
@@ -57,7 +60,18 @@ priv fn write_failed_case(mut l: Lines, f: FeatureResult, c: CaseResult, p: Pain
     }
     if c.hook is .Some(h) { if h.phase == "after" { write_hook(mut l, h, p) } }
     write_indented(mut l, "  ", c.message)
+    if c.property is .Some(x) {
+        l.add("  ${inputs_heading(x)}")
+        for i in x.inputs { l.add("      ${i.name} = ${i.value}") }
+    }
     l.add("  Run it again: ${rerun_command(f, c)}")
+    if c.property is .Some(x) { if !x.replay.is_empty() { l.add("  Replay these inputs: ${x.replay}") } }
+}
+
+/// What to say above the inputs of a failed property.
+priv fn inputs_heading(x: PropertyResult) -> str {
+    if x.inputs.is_empty() { return "The inputs are not known, because the step stopped the test without an error." }
+    if x.reduced { "It fails with these inputs, the smallest that were found:" } else { "It failed with these inputs, which were not reduced:" }
 }
 
 priv fn write_hook(mut l: Lines, h: HookFailure, p: Paint) {

@@ -1,0 +1,70 @@
+namespace haemo.engine
+
+const CART: str = "features/cart.feature"
+
+/// A scheduler whose first run is over.
+priv fn idle_scheduler() -> Scheduler {
+    let s = Scheduler.new(Watched { features: ["features"], ignored: ["haemo_gen", "out/junit.xml"] })
+    assert s.start(0) == .Some(.Everything)
+    s.finish(false)
+    s
+}
+
+test "[watch-mode] Several saves at once" {
+    let s = idle_scheduler()
+    for i in 0..5 {
+        s.change("steps/s$i.blood", .File, 1000 + i * 10)
+        assert s.start(1000 + i * 10).is_none()
+    }
+    assert s.wait(1050) == .Some(90) && s.start(1139).is_none()
+    assert s.start(1140) == .Some(.Everything)
+    s.finish(false)
+    assert s.wait(5000).is_none() && s.start(5000).is_none()
+}
+
+test "[watch-mode] Own output is ignored" {
+    let s = idle_scheduler()
+    for path in ["haemo_gen/cart_tests.blood", "haemo_gen", ".haemo/last-run.json", "out/junit.xml", ".blood/pkgs/x/a.blood", "features/.cart.feature.swp", "README.md", "features/notes.txt"] {
+        s.change(path, .File, 1000)
+    }
+    s.change("haemo_gen/deep", .Folder, 1000)
+    assert s.wait(1000).is_none() && s.start(9000).is_none()
+}
+
+test "[watch-mode] Change during a run" {
+    let s = idle_scheduler()
+    s.change(CART, .File, 1000)
+    assert s.start(1100) == .Some(.Features { paths: [CART] })
+    s.change(CART, .File, 1200)
+    s.change("features/b.feature", .File, 1210)
+    assert s.start(9000).is_none()
+    s.finish(false)
+    assert s.start(9000) == .Some(.Features { paths: [CART, "features/b.feature"] })
+    s.finish(false)
+    assert s.start(20000).is_none()
+}
+
+test "a feature only affects itself, and anything else affects every case" {
+    let s = idle_scheduler()
+    for path in ["steps/a.blood", "../shop/shop.blood", "haemo.toml", "package.blood"] {
+        s.change(CART, .File, 0)
+        s.change(path, .File, 0)
+        assert s.start(100) == .Some(.Everything)
+        s.finish(false)
+    }
+    s.change("features/new", .Folder, 200)
+    assert s.start(300) == .Some(.Everything)
+    s.finish(false)
+    s.lose_track(400)
+    assert s.start(500) == .Some(.Everything)
+}
+
+test "a run that stopped with an error is made up for, once something changes" {
+    let s = idle_scheduler()
+    s.change("steps/a.blood", .File, 0)
+    assert s.start(100) == .Some(.Everything)
+    s.finish(true)
+    assert s.start(9000).is_none()
+    s.change(CART, .File, 9000)
+    assert s.start(9100) == .Some(.Everything)
+}

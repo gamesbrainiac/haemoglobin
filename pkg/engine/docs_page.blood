@@ -1,0 +1,178 @@
+/// The page of one feature.
+namespace haemo.engine
+
+/// The HTML of the page for `f`.
+pub fn docs_page(f: DocsFeature) -> str {
+    let l = Lines.new()
+    open_page(mut l, f.feature.name)
+    let up = "../".repeat(f.page.split("/").len() - 1)
+    l.add("<nav aria-label=\"Site\"><a href=\"${up}index.html\">All features</a></nav>")
+    l.add("<main>")
+    l.add("<h1>${escape_html(f.feature.name)}</h1>")
+    l.add("<div class=\"about\"><code class=\"path\">${escape_html(f.path)}</code> ${tag_list([t.name.clone() for t in f.feature.tags])}</div>")
+    add_description(mut l, f.feature.description)
+    for g in f.groups { add_group(mut l, g) }
+    l.add("</main>")
+    close_page(mut l)
+    l.text
+}
+
+/// The headings of a rule's scenarios are one level below that of the rule.
+priv fn add_group(mut l: Lines, g: DocsGroup) {
+    let level: u64 = 2
+    if g.rule is .Some(r) {
+        level = 3
+        l.add("<section class=\"rule\" id=\"line-${r.at.line}\">")
+        l.add("<h2><span class=\"kind\">${escape_html(r.keyword)}</span> ${escape_html(r.name)}</h2>")
+        if !r.tags.is_empty() { l.add("<div class=\"about\">${tag_list([t.name.clone() for t in r.tags])}</div>") }
+        add_description(mut l, r.description)
+    }
+    if g.background is .Some(b) {
+        l.add("<section class=\"block background\" id=\"line-${b.at.line}\">")
+        l.add("<h$level><span class=\"kind\">${escape_html(b.keyword)}</span> ${escape_html(b.name)}</h$level>")
+        add_description(mut l, b.description)
+        l.add("<ol class=\"steps\">")
+        for s in b.steps { add_written_step(mut l, s) }
+        l.add("</ol>")
+        l.add("</section>")
+    }
+    for s in g.scenarios { add_scenario(mut l, s, level) }
+    if g.rule.is_some() { l.add("</section>") }
+}
+
+priv fn add_scenario(mut l: Lines, s: DocsScenario, level: u64) {
+    let x = s.scenario.clone()
+    l.add("<section class=\"block\" id=\"line-${x.at.line}\">")
+    l.add("<div class=\"head\"><h$level><span class=\"kind\">${escape_html(x.keyword)}</span> ${escape_html(x.name)}</h$level> ${status_badge(s.status())}</div>")
+    let about: Vec<str> = []
+    if !x.tags.is_empty() { about.push(tag_list([t.name.clone() for t in x.tags])) }
+    if last_ran(s) is .Some(ms) { about.push("<span>Last run ${time_element(ms)}</span>") }
+    if !about.is_empty() { l.add("<div class=\"about\">${std.text.join(about, " ")}</div>") }
+    add_description(mut l, x.description)
+    if x.examples.is_empty() {
+        add_plain_scenario(mut l, s)
+    } else {
+        add_outline(mut l, s, level)
+    }
+    l.add("</section>")
+}
+
+priv fn last_ran(s: DocsScenario) -> Option<i64> {
+    let out: Option<i64> = .None
+    for c in s.cases { if c.result is .Some(r) { out = .Some(std.num.max(out ?? r.ran_at, r.ran_at)) } }
+    out
+}
+
+/// The steps with their results. Those of the background are only repeated when one of them failed.
+priv fn add_plain_scenario(mut l: Lines, s: DocsScenario) {
+    let result: Option<CaseResult> = .None
+    if !s.cases.is_empty() { result = s.cases[0].result.clone() }
+    if result is .Some(r) {
+        add_why(mut l, r)
+        // A scenario without steps of its own has no background steps in its result either.
+        let shared = r.steps.len() - std.num.min(r.steps.len(), s.scenario.steps.len())
+        let from: u64 = if r.steps.slice(0, shared).any({ x => x.status == .Failed }) { 0 } else { shared }
+        if r.steps.is_empty() { return }
+        l.add("<ol class=\"steps\">")
+        for i in from..r.steps.len() { add_step_result(mut l, r.steps[i]) }
+        l.add("</ol>")
+        return
+    }
+    if s.scenario.steps.is_empty() { return }
+    l.add("<ol class=\"steps\">")
+    for x in s.scenario.steps { add_written_step(mut l, x) }
+    l.add("</ol>")
+}
+
+/// The steps as written, then the examples with a status for each row, then the rows that failed.
+priv fn add_outline(mut l: Lines, s: DocsScenario, level: u64) {
+    l.add("<ol class=\"steps\">")
+    for x in s.scenario.steps { add_written_step(mut l, x) }
+    l.add("</ol>")
+    for e in s.scenario.examples {
+        add_description(mut l, e.description)
+        let .Some(header) = e.header else { continue }
+        let name = if e.name.is_empty() { e.keyword.clone() } else { "${e.keyword}: ${e.name}" }
+        l.add("<div class=\"scroll\" tabindex=\"0\" role=\"region\" aria-label=\"${escape_html(name)}, line ${e.at.line}\">")
+        l.add("<table>")
+        l.add("<caption>${escape_html(name)} ${tag_list([t.name.clone() for t in e.tags])}</caption>")
+        l.add("<thead><tr>${std.text.join(["<th scope=\"col\">${escape_html(c.value)}</th>" for c in header.cells], "")}<th scope=\"col\">Result</th></tr></thead>")
+        l.add("<tbody>")
+        for row in e.rows {
+            let status: DocsStatus = .NotRun
+            for c in s.cases { if c.case.row_line == .Some(row.at.line) { status = c.status() } }
+            l.add("<tr id=\"line-${row.at.line}\">${std.text.join(["<td>${escape_html(c.value)}</td>" for c in row.cells], "")}<td>${status_badge(status)}</td></tr>")
+        }
+        l.add("</tbody>")
+        l.add("</table>")
+        l.add("</div>")
+    }
+    for c in s.cases {
+        let .Some(r) = c.result else { continue }
+        if r.status == .Passed || r.status == .Skipped { continue }
+        l.add("<div class=\"problem\">")
+        l.add("<h${level + 1}>${escape_html(c.name)}</h${level + 1}>")
+        add_why(mut l, r)
+        l.add("<ol class=\"steps\">")
+        for x in r.steps { add_step_result(mut l, x) }
+        l.add("</ol>")
+        l.add("</div>")
+    }
+}
+
+/// What the case as a whole has to say: why it was skipped, a failed hook, or a property's inputs.
+priv fn add_why(mut l: Lines, r: CaseResult) {
+    if !r.message.is_empty() {
+        if r.status == .Skipped { l.add("<p>Skipped: ${escape_html(r.message)}</p>") } else { add_message(mut l, r.message) }
+    }
+    if r.hook is .Some(h) {
+        l.add("<p>${if h.phase == "world" { "The World" } else { "The @${h.phase} hook" }} <code>${escape_html(h.function)}</code> failed:</p>")
+        add_message(mut l, h.message)
+    }
+    if r.property is .Some(p) {
+        if r.status != .Failed { return }
+        l.add("<p>${inputs_heading(p)}</p>")
+        if !p.inputs.is_empty() {
+            l.add("<pre>${std.text.join([escape_html("${i.name} = ${i.value}") for i in p.inputs], "\n")}</pre>")
+        }
+    }
+}
+
+priv fn add_message(mut l: Lines, text: str) { l.add("<pre class=\"message\">${escape_html(text)}</pre>") }
+
+priv fn add_step_result(mut l: Lines, s: StepResult) {
+    let status = match s.status {
+        .Passed => status_badge(.Passed),
+        .Failed => status_badge(.Failed),
+        .Skipped => status_badge(.Skipped),
+        .Unknown => status_badge(.NoResult),
+    }
+    l.add("<li${if s.status == .Failed { " class=\"failed\"" } else { "" }}><span class=\"keyword\">${escape_html(s.keyword)}</span> <span>${escape_html(s.text)}</span> $status")
+    add_step_argument(mut l, s.table, s.doc)
+    if !s.message.is_empty() { l.add("<div class=\"more\"><pre class=\"message\">${escape_html(s.message)}</pre></div>") }
+    l.add("</li>")
+}
+
+priv fn add_written_step(mut l: Lines, s: haemo.gherkin.Step) {
+    l.add("<li><span class=\"keyword\">${escape_html(s.keyword.trim())}</span> <span>${escape_html(s.text)}</span>")
+    let table: Vec<Vec<str>> = []
+    let doc: Option<str> = .None
+    match s.argument {
+        .None => {},
+        .Doc(d) => { doc = .Some(d.content.clone()) },
+        .Table(rows) => { for row in rows { table.push([c.value.clone() for c in row.cells]) } },
+    }
+    add_step_argument(mut l, table, doc)
+    l.add("</li>")
+}
+
+/// Gherkin does not say whether the first row of a step's table is a header, so no row is marked as one.
+priv fn add_step_argument(mut l: Lines, table: Vec<Vec<str>>, doc: Option<str>) {
+    if !table.is_empty() {
+        l.add("<div class=\"more scroll\" tabindex=\"0\" role=\"group\" aria-label=\"Table of this step\"><table><tbody>")
+        for row in table { l.add("<tr>${std.text.join(["<td>${escape_html(c)}</td>" for c in row], "")}</tr>") }
+        l.add("</tbody></table></div>")
+    }
+    // A line break right after `<pre>` is dropped by browsers, so one is always there.
+    if doc is .Some(text) { l.add("<div class=\"more\"><pre>\n${escape_html(text)}</pre></div>") }
+}

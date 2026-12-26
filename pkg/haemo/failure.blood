@@ -35,11 +35,18 @@ struct Report {
     step: Option<u64>
     name: str
     detail: str
+    /// The generated values, for a property.
+    inputs: Option<Vec<Input>>
 }
 
 /// The failure of the case at `case` as one line: `haemo:v1:` and then JSON. Tools read it from the
 /// output of `blood --json test`, so changing its meaning needs a new version number.
-pub fn StepFailure.report(f: StepFailure, case: str) -> str {
+pub fn StepFailure.report(f: StepFailure, case: str) -> str { report_line(f, case, .None) }
+
+/// Like `report`, for a property that failed with these `inputs`.
+pub fn StepFailure.report_inputs(f: StepFailure, case: str, inputs: Vec<Input>) -> str { report_line(f, case, .Some(inputs.clone())) }
+
+priv fn report_line(f: StepFailure, case: str, inputs: Option<Vec<Input>>) -> str {
     let phase = match f.phase {
         .World => "world",
         .Before => "before",
@@ -53,6 +60,7 @@ pub fn StepFailure.report(f: StepFailure, case: str) -> str {
         step: f.step,
         name: f.name.clone(),
         detail: f.detail.clone(),
+        inputs: inputs.clone(),
     }
     "haemo:v1:${std.json.encode(r)}"
 }

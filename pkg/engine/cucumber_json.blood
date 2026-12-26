@@ -73,7 +73,7 @@ priv fn element_json(feature_id: str, f: FeatureResult, c: CaseResult) -> std.js
         before.push(hook_json("${f.path}:${c.line}", c.status.word(), ""))
     }
     if !before.is_empty() { o.push("before", list(before)) }
-    o.push("steps", list([step_json(s) for s in c.steps]))
+    o.push("steps", list([step_json(s, c.property) for s in c.steps]))
     if !after.is_empty() { o.push("after", list(after)) }
     o.finish()
 }
@@ -99,7 +99,12 @@ priv fn result_json(status: str, message: str) -> std.json.Value {
     o.finish()
 }
 
-priv fn step_json(s: StepResult) -> std.json.Value {
+priv fn step_json(s: StepResult, property: Option<PropertyResult>) -> std.json.Value {
+    let message = s.message.clone()
+    if s.status == .Failed {
+        // The format has no place of its own for generated values.
+        if property is .Some(p) { for i in p.inputs { message.push("\n${i.name} = ${i.value}") } }
+    }
     let o = std.json.object()
     o.push("keyword", text_json("${s.keyword} "))
     o.push("name", text_json(s.text))
@@ -121,6 +126,6 @@ priv fn step_json(s: StepResult) -> std.json.Value {
     }
     if !s.function_at.is_empty() { o.push("match", match_json(s.function_at)) }
     // `pending` is the closest that the format has to not knowing.
-    o.push("result", result_json(if s.status == .Unknown { "pending" } else { s.status.word() }, s.message))
+    o.push("result", result_json(if s.status == .Unknown { "pending" } else { s.status.word() }, message))
     o.finish()
 }

@@ -259,8 +259,8 @@ priv fn case_72() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { hae
         haemo.Mismatch { what, want, got, diff } => fail haemo.step_failure("features/test.feature:76", 5, "${haemo.Mismatch { what, want, got, diff }}")
         _ => fail haemo.step_failure("features/test.feature:76", 5, "failed with std.sys.IoError or std.Malformed")
     }
-    // 77: And the file ".haemo/last-run.json" contains "\"version\":1"
-    try { acceptance.steps.file_contains(mut w, ".haemo/last-run.json", "\"version\":1")? } catch {
+    // 77: And the file ".haemo/last-run.json" contains "\"version\":2"
+    try { acceptance.steps.file_contains(mut w, ".haemo/last-run.json", "\"version\":2")? } catch {
         haemo.Mismatch { what, want, got, diff } => fail haemo.step_failure("features/test.feature:77", 6, "${haemo.Mismatch { what, want, got, diff }}")
         _ => fail haemo.step_failure("features/test.feature:77", 6, "failed with std.sys.IoError or std.Malformed")
     }

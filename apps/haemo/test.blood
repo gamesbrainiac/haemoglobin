@@ -1,13 +1,15 @@
 /// `haemo test`.
 namespace haemo.cli
 
-priv fn test_features(o: TestOptions) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+/// Runs the cases that `o` selects, or with `only`, those of them that are in these features.
+priv fn test_features(o: TestOptions, only: Option<Vec<str>>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     // Mistakes in the options come first, before anything is written or run.
     let reports = read_report_options(o.report)?
     let paint = read_colour_option(o.color)?
     let tags = try { haemo.engine.parse_tags(o.tags ?? "")? } catch {
         haemo.engine.TagError { at, message } => fail stop("--tags", "$message, at column ${at + 1}"),
     }
+    if o.seeds is .Some(n) { if n == 0 { fail stop("--seeds", "each property needs at least one input") } }
     let p = load_project(o.suite)?
     let c = find_changes(p)?
     print_issues(c.warnings)
@@ -20,8 +22,15 @@ priv fn test_features(o: TestOptions) -> u8 needs { std.sys.Clock, std.sys.Env, 
     } else {
         apply_changes(p, c)?
     }
+    if only is .Some(paths) {
+        picked = haemo.engine.pick_features(c.plans, picked, paths)
+        if picked.is_empty() {
+            say("no scenario to run in ${std.text.join(paths, ", ")}")
+            return 0
+        }
+    }
     let now = std.sys.Clock.wall().ns / 1000000
-    let output = run_blood(p, c.plans, picked)?
+    let output = run_cases(p, c.plans, picked, o.seeds)?
     let refusals = haemo.engine.explain_refusals(c.plans, picked, output.refused)
     if !refusals.is_empty() { fail Stop { issues: refusals } }
     let r = haemo.engine.join_results(c.plans, picked, output, now)

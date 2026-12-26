@@ -1,0 +1,31 @@
+namespace haemo.engine
+
+priv fn failed_test(rerun: str) -> TestResult {
+    TestResult { name: "a", stop: "Failed", detail: "first", elapsed_ms: .None, ran: 1, functions: [], rerun: rerun.clone(), reduced: false }
+}
+
+test "the arguments of a replay come from Blood's command" {
+    let t = failed_test(r"blood test --replay 'bt1_5_it'\''s \ $5_0_41' --engine vm")
+    assert replay_arguments(t) == .Some(["test", "--replay", r"bt1_5_it's \ $5_0_41", "--engine", "vm"])
+    assert replay_arguments(failed_test("")) == .None && replay_arguments(failed_test("rm --replay x")) == .None
+    assert replay_arguments(failed_test("blood test a --engine native")) == .None
+    t.stop = "Timeout"
+    assert replay_arguments(t) == .None
+}
+
+test "[property-scenarios] Reduction cannot be reproduced" {
+    let t = failed_test("blood test --replay x")
+    let same = t.clone()
+    t.take_replay(TestOutput { results: [], skipped: [], refused: [] })
+    assert t.detail == "first" && !t.reduced && t.rerun.is_empty()
+    let smaller = failed_test("")
+    smaller.detail = "second"
+    same.take_replay(TestOutput { results: [smaller], skipped: [], refused: [] })
+    assert same.detail == "second" && same.reduced && same.rerun == "blood test --replay x"
+
+    let c = sample_case("p", 3, .Failed, [])
+    c.property = .Some(PropertyResult { tried: 0, inputs: [InputValue { name: "price", value: "100" }], reduced: false, replay: "" })
+    let l = Lines.new()
+    write_failed_case(mut l, sample_run().features[0], c, PLAIN)
+    assert l.text.contains("  It failed with these inputs, which were not reduced:\n      price = 100\n") && !l.text.contains("Replay")
+}

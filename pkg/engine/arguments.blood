@@ -40,30 +40,39 @@ priv fn write_arguments(c: Catalogue, d: StepDefinition, path: str, step: haemo.
     let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
     let out: Vec<str> = []
     for i in 0..found.len() {
-        let p = d.function.params[i + 1].clone()
         if c.parser(found[i].type_name) is .Some(f) {
-            out.push("${f.name}(${quote(found[i].value)})${if f.fails.is_empty() { "" } else { "?" }}")
+            out.push(parser_call(f, quote(found[i].value)))
         } else {
-            out.push(literal(at, p, found[i].value)?)
+            out.push(literal(at, d.function.params[i + 1], found[i].value)?)
         }
     }
-    let last = if d.function.params.len() > found.len() + 1 { d.function.params[found.len() + 1].type_name.clone() } else { "" }
+    if write_last_argument(d, path, step, found.len())? is .Some(last) { out.push(last.clone()) }
+    out
+}
+
+/// The call that turns the text `source` into a value.
+priv fn parser_call(f: Function, source: str) -> str { "${f.name}($source)${if f.fails.is_empty() { "" } else { "?" }}" }
+
+/// The table or doc string of `step`, as the argument after the `captured` ones.
+priv fn write_last_argument(d: StepDefinition, path: str, step: haemo.gherkin.CaseStep, captured: u64) -> Option<str> fails { Issue } {
+    let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
+    let last = if d.function.params.len() > captured + 1 { d.function.params[captured + 1].type_name.clone() } else { "" }
     match step.argument {
-        .None => if !last.is_empty() {
+        .None => {
+            if last.is_empty() { return .None }
             let needed = if last == TABLE { "a data table" } else { "a doc string" }
             fail issue(at, "this step needs $needed under it, for ${where_is(d.function)}")
-        },
+        }
         .Doc(doc) => {
             if last != "str" { fail unwanted(path, doc.at, "a doc string", "str", d) }
-            out.push(quote(doc.content))
+            .Some(quote(doc.content))
         }
         .Table(rows) => {
             if last != TABLE { fail unwanted(path, rows[0].at, "a data table", TABLE, d) }
             let lines = ["[${std.text.join([quote(cell.value) for cell in r.cells], ", ")}]" for r in rows]
-            out.push("$TABLE.new([${std.text.join(lines, ", ")}])")
+            .Some("$TABLE.new([${std.text.join(lines, ", ")}])")
         }
     }
-    out
 }
 
 priv fn unwanted(path: str, at: haemo.gherkin.Pos, what: str, type_name: str, d: StepDefinition) -> Issue {

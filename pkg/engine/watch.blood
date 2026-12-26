@@ -1,0 +1,115 @@
+/// Decides when `haemo watch` runs, and what. It only sees paths and times, so it can be tested with
+/// a clock of the test's own. Times are in milliseconds.
+namespace haemo.engine
+
+/// How long nothing may change before a run starts, so that files saved together get one run.
+const QUIET_MS: u64 = 100
+
+/// What a run covers.
+@derive(Eq, Show)
+pub enum Scope {
+    /// Only the cases of these features.
+    Features { paths: Vec<str> }
+    /// Every case that the command selects.
+    Everything
+}
+
+/// What happened to a path. Paths are relative to the project.
+@derive(Copy, Eq, Show)
+pub enum ChangeKind {
+    /// A file was written, moved or deleted, or it is not known what the path was.
+    File
+    /// A folder came or went, with everything in it.
+    Folder
+}
+
+/// The folders and files that matter. They come from the settings, so they can change between runs.
+@derive(Eq, Show)
+pub struct Watched {
+    /// Where features are.
+    pub features: Vec<str>
+    /// The generated folders and the report files, which our own runs write.
+    pub ignored: Vec<str>
+}
+
+pub struct Scheduler {
+    pub watched: Watched
+    /// What the next run has to cover.
+    priv next: Option<Scope>
+    /// When that run can start. `.None` if nothing changed since the last run stopped with an error.
+    priv due: Option<u64>
+    /// What the run in progress covers.
+    priv current: Option<Scope>
+}
+
+/// The first run covers everything, and starts at once.
+pub fn Scheduler.new(watched: Watched) -> Scheduler {
+    Scheduler { watched: watched.clone(), next: .Some(.Everything), due: .Some(0), current: .None }
+}
+
+/// Notes that `path` changed at `now`. A change during a run counts for the run after it.
+pub fn Scheduler.change(mut s: Scheduler, path: str, kind: ChangeKind, now: u64) {
+    if scope_of(s.watched, path, kind) is .Some(scope) {
+        add_scope(mut s.next, scope)
+        s.due = .Some(now + QUIET_MS)
+    }
+}
+
+/// Notes that changes were missed, so that anything may be different.
+pub fn Scheduler.lose_track(mut s: Scheduler, now: u64) {
+    add_scope(mut s.next, .Everything)
+    s.due = .Some(now + QUIET_MS)
+}
+
+/// Starts the run that is due at `now`, if there is one, and says what it covers.
+pub fn Scheduler.start(mut s: Scheduler, now: u64) -> Option<Scope> {
+    let .Some(due) = s.due else { return .None }
+    if s.current.is_some() || now < due { return .None }
+    s.due = .None
+    s.current = std.mem.take(mut s.next)
+    s.current.clone()
+}
+
+/// Ends the run. If it stopped with an error, nothing was tested, so the next run covers its scope too.
+pub fn Scheduler.finish(mut s: Scheduler, stopped: bool) {
+    if std.mem.take(mut s.current) is .Some(scope) { if stopped { add_scope(mut s.next, scope) } }
+}
+
+/// How long until a run is due. `.None` if none is.
+pub fn Scheduler.wait(s: Scheduler, now: u64) -> Option<u64> {
+    let .Some(due) = s.due else { return .None }
+    .Some(if due > now { due - now } else { 0 })
+}
+
+/// What has to run because of a change, if anything.
+priv fn scope_of(w: Watched, path: str, kind: ChangeKind) -> Option<Scope> {
+    if path.split("/").any({ part => part.starts_with(".") && part != ".." }) { return .None }
+    if w.ignored.any({ folder => is_inside(path, folder) }) { return .None }
+    let in_features = w.features.any({ folder => folder == "." || is_inside(path, folder) })
+    if kind == .Folder { return .Some(.Everything) }
+    if path.ends_with(".feature") && in_features { return .Some(.Features { paths: [path.clone()] }) }
+    // `package.blood` and `workspace.blood` count too.
+    if path.ends_with(".blood") || path == "haemo.toml" { return .Some(.Everything) }
+    .None
+}
+
+priv fn add_scope(mut to: Option<Scope>, more: Scope) {
+    let .Some(old) = to.clone() else {
+        to = .Some(more.clone())
+        return
+    }
+    if old is .Features { paths } {
+        if more is .Features { paths: added } {
+            let all = paths.clone()
+            add_new(mut all, added)
+            to = .Some(.Features { paths: all })
+            return
+        }
+    }
+    to = .Some(.Everything)
+}
+
+/// The picked files of these features.
+pub fn pick_features(plans: Vec<SuitePlan>, picked: Vec<PickedFile>, paths: Vec<str>) -> Vec<PickedFile> {
+    [p.clone() for p in picked if paths.contains(plans[p.suite].plan.files[p.file].feature)]
+}

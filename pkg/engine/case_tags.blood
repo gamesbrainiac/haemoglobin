@@ -11,18 +11,22 @@ pub struct CaseTags {
     pub timeout_ms: Option<u64>
     /// Tagged `@wip`, so its steps may be missing.
     pub unfinished: bool
+    /// Tagged `@property`, so its example cells are generators.
+    pub property: bool
 }
 
 /// Sorts the tags of `case`, reporting the ones that cannot be used.
 priv fn read_case_tags(path: str, case: haemo.gherkin.Case, mut issues: Vec<Issue>) -> CaseTags {
     let at = Place { path: path.clone(), line: case.line, column: 0 }
-    let out = CaseTags { blood: [], skip: .None, timeout_ms: .None, unfinished: false }
+    let out = CaseTags { blood: [], skip: .None, timeout_ms: .None, unfinished: false, property: false }
     for tag in case.tags {
         if tag == "@skip" || tag == "@wip" {
             if tag == "@wip" { out.unfinished = true }
             if out.skip.is_none() { out.skip = .Some("tagged $tag") }
-        } else if tag == "@property" || tag.starts_with("@property:") {
-            report_once(mut issues, issue(at, "property scenarios (@property) are not supported yet"))
+        } else if tag == "@property" {
+            out.property = true
+        } else if tag.starts_with("@property:") {
+            report_once(mut issues, issue(at, "$tag takes no value; choose how many inputs to try with `haemo test --seeds`"))
         } else if tag == "@timeout" || tag.starts_with("@timeout:") {
             let ms = if tag == "@timeout" { 0 } else { std.num.parse_u64(tag["@timeout:".len()..]) ?? 0 }
             if ms == 0 {
@@ -35,6 +39,10 @@ priv fn read_case_tags(path: str, case: haemo.gherkin.Case, mut issues: Vec<Issu
             let name = blood_tag(tag)
             if !out.blood.contains(name) { out.blood.push(name) }
         }
+    }
+    if out.property && case.row_line.is_none() {
+        report_once(mut issues, issue(at, "a @property scenario needs an examples table, with generators such as int(0, 100) in its cells"))
+        out.property = false
     }
     if case.empty { out.skip = .Some("no steps") }
     out

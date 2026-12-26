@@ -2,13 +2,15 @@
 # Builds `haemo`, and uses it on projects in a temporary workspace, with the real `blood test`.
 # Prints the title of each test that passes to stdout, for tools/trace, and problems to stderr.
 #
-# It fetches a Cucumber report generator with npm, which keeps it in its cache for the next time.
+# It fetches a Cucumber report generator, and playwright-core and axe-core for the docs, with npm, which
+# keeps them in its cache for the next time. The docs are opened in Chrome, which has to be installed.
 #
-# UPDATE_EXPECTED=1 also replaces testdata/projects/outcomes/expected.
+# UPDATE_EXPECTED=1 also replaces the expected files in testdata/projects.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-e2e.XXXXXX") || exit 2
-trap 'rm -rf "$work"' EXIT
+watcher=
+trap '[ -z "$watcher" ] || kill "$watcher" 2>/dev/null; rm -rf "$work"' EXIT
 haemo=$work/bin/haemo
 ws=$work/ws
 mkdir -p "$work/bin" "$ws/pkg"
@@ -23,9 +25,11 @@ stop() {
 cp -R "$root/pkg/haemo" "$ws/pkg/haemo" && rm -f "$ws"/pkg/haemo/*_tests.blood
 cp -R "$root/examples/cart" "$ws/cart" && rm -rf "$ws/cart/haemo_gen"
 cp -R "$root/testdata/projects/outcomes" "$ws/outcomes" && rm -rf "$ws/outcomes/expected"
+cp -R "$root/testdata/projects/properties" "$ws/properties" && rm -rf "$ws/properties/expected"
+cp -R "$root/testdata/projects/watched" "$ws/watched"
 (cd "$ws" && blood new fresh) > /dev/null || stop "cannot create a new project"
 toolchain=$(sed -n 's/^[[:space:]]*toolchain:.*/&/p' "$root/workspace.blood")
-printf 'Workspace {\n%s\n    members: ["pkg/haemo", "cart", "outcomes", "fresh"]\n}\n' "$toolchain" > "$ws/workspace.blood"
+printf 'Workspace {\n%s\n    members: ["pkg/haemo", "cart", "outcomes", "properties", "watched", "fresh"]\n}\n' "$toolchain" > "$ws/workspace.blood"
 
 failures=0
 # expect TITLE CONDITION...: prints the title if the condition holds.
@@ -89,7 +93,9 @@ log_is() { [ "$(cat "$ws/logs/$1.txt" 2>/dev/null)" = "$2" ]; }
 # Each project is generated, and then all of them are tested in one go.
 in_project cart generate || { cat "$work/cart.err" >&2; stop "cannot generate the cart project"; }
 in_project outcomes generate || { cat "$work/outcomes.err" >&2; stop "cannot generate the outcomes project"; }
+in_project properties generate --suite pure || { cat "$work/properties.err" >&2; stop "cannot generate the properties project"; }
 if [ "${UPDATE_EXPECTED:-}" = 1 ]; then
+    cp "$ws/properties/haemo_gen/pure/properties_tests.blood" "$root/testdata/projects/properties/expected/pure/properties_tests.blood.txt"
     cp "$ws/outcomes/haemo_gen/deep/outcome-list_tests.blood" "$root/testdata/projects/outcomes/expected/deep/outcome-list_tests.blood.txt"
 fi
 in_project fresh init || { cat "$work/fresh.err" >&2; stop "cannot set up the new project"; }
@@ -98,7 +104,7 @@ sed -i.bak 's/^Package {/Package {\
 in_project fresh generate || { cat "$work/fresh.err" >&2; stop "cannot generate the new project"; }
 run_tests all.json
 
-expect "[test-generation] Generated tests run" all_passed all.json cart.haemo_gen 8
+expect "[test-generation] Generated tests run" all_passed all.json cart.haemo_gen 9
 expect "[project-config] New project runs at once" all_passed all.json fresh.haemo_gen 1
 
 special='Outcomes > "Quotes", \back\slashes, $dollars ${and} émojis 😀'
@@ -150,7 +156,7 @@ repaired() {
     run_tests stale.json cart
     grep -q '"passed":0' "$work/stale.json" && grep -q empty_cart "$work/stale.json" || return 1
     in_project cart generate && [ ! -s "$work/cart.err" ] || { cat "$work/cart.err" >&2; return 1; }
-    run_tests repaired.json cart && all_passed repaired.json cart.haemo_gen 8
+    run_tests repaired.json cart && all_passed repaired.json cart.haemo_gen 9
 }
 expect "[test-generation] Repairing a stale file" repaired
 pasted() { grep -q 'cart.steps.i_pay_with(mut w, "Visa")' "$ws/cart/haemo_gen/checkout_tests.blood"; }
@@ -159,8 +165,8 @@ expect "a suggested function compiles when it is pasted in" pasted
 # `haemo test`, with the real Blood.
 every_case_once() {
     in_project cart test --verbose || { cat "$work/cart.err" >&2; return 1; }
-    grep -q '^9 scenarios: 8 passed, 1 skipped$' "$work/cart.out" || return 1
-    [ "$(grep -c '^  [^ ]' "$work/cart.out")" -eq 9 ] && [ -z "$(grep '^  [^ ]' "$work/cart.out" | sort | uniq -d)" ]
+    grep -q '^10 scenarios: 9 passed, 1 skipped$' "$work/cart.out" || return 1
+    [ "$(grep -c '^  [^ ]' "$work/cart.out")" -eq 10 ] && [ -z "$(grep '^  [^ ]' "$work/cart.out" | sort | uniq -d)" ]
 }
 expect "[test-running] All cases pass" every_case_once
 all_outcomes() {
@@ -192,6 +198,115 @@ SCRIPT
     grep -qxF "$(grep '^17 scenarios' "$work/outcomes.out")" "$work/tool.txt" || { cat "$work/tool.txt" >&2; return 1; }
 }
 expect "[ci-reports] Existing tool reads the report" read_by_tool
+
+# Properties, with the real tape, shrinking and replays.
+prints() { grep -qxF -- "$2" "$work/$1.out" || { printf 'wanted: %s\ngot:\n' "$2" >&2; cat "$work/$1.out" "$work/$1.err" >&2; return 1; }; }
+in_project properties test --suite pure --verbose
+property_holds() {
+    prints properties "  ✓ A balance stays in its range #1  8 inputs tried" && prints properties "5 properties: 40 inputs tried" &&
+        prints properties "10 scenarios: 6 passed, 3 failed, 1 skipped"
+}
+expect "[property-scenarios] Property holds" property_holds
+expect "[property-scenarios] Several placeholders" prints properties "  ✓ Adding never makes the total smaller #1  8 inputs tried"
+reduced() {
+    prints properties "  It fails with these inputs, the smallest that were found:" && prints properties "      price = 41" &&
+        prints properties '      name = "aaa"'
+}
+expect "[property-scenarios] Reduced inputs are shown" reduced
+trap_is_placed() { prints properties "      division_by_zero" && prints properties "  ✗ Then the total divides 5"; }
+expect "a trap in a property belongs to its step" trap_is_placed
+replays() {
+    for wanted in '"name\":\"price\",\"value\":\"41\"' '"step\":1,'; do
+        command=$(sed -n 's/^  Replay these inputs: \(.*The total has a limit.*\)$/\1/p' "$work/properties.out" | head -n 1)
+        (cd "$ws" && eval "$command" --json) > "$work/replay.txt" 2>&1
+        grep -qF -- "$wanted" "$work/replay.txt" || { cat "$work/replay.txt" >&2; return 1; }
+    done
+}
+expect "[property-scenarios] Replay command" replays
+more_inputs() {
+    in_project properties test --suite pure --seeds 100 --verbose
+    prints properties "  ✓ A balance stays in its range #1  100 inputs tried" && prints properties "  ✓ Not a property" &&
+        prints properties "10 scenarios: 6 passed, 3 failed, 1 skipped"
+}
+expect "[property-scenarios] More inputs" more_inputs
+refuses_files() {
+    in_project properties test --suite disk
+    [ $? -eq 2 ] && grep -q '^features/disk/files.feature:10: error: ".*Files > Reading a file #1".*such as std.sys.MemFs$' "$work/properties.err"
+}
+expect "a property that reads a real file is refused" refuses_files
+
+# The docs, in a real browser. The checks and their titles are in scripts/docs-check.mjs.
+in_project cart test
+in_project cart docs --out site || { cat "$work/cart.err" >&2; failures=$((failures + 1)); }
+in_project outcomes docs --out "$work/outcomes-site" || { cat "$work/outcomes.err" >&2; failures=$((failures + 1)); }
+mkdir -p "$work/browser"
+if (cd "$work/browser" && npm install --prefer-offline --ignore-scripts --no-audit --no-fund --no-save \
+    playwright-core@1.65.1 axe-core@4.11.4) > "$work/npm.txt" 2>&1; then
+    cp "$root/scripts/docs-check.mjs" "$work/browser/"
+    (cd "$work/browser" && node docs-check.mjs "$ws/cart/site" "$work/outcomes-site") || failures=$((failures + 1))
+else
+    cat "$work/npm.txt" >&2
+    failures=$((failures + 1))
+fi
+
+# `haemo watch`, on real files. Every run ends with the line that is counted here.
+runs() { grep -c '^Waiting for changes' "$work/watched.out"; }
+# after_runs COUNT: waits for that many runs, and then for a while to see that there are no more.
+after_runs() {
+    tries=0
+    while [ "$(runs)" -lt "$1" ] && [ $tries -lt 300 ]; do sleep 0.1; tries=$((tries + 1)); done
+    sleep 1
+    [ "$(runs)" -eq "$1" ] || { printf 'wanted %s runs, got %s\n' "$1" "$(runs)" >&2; cat "$work/watched.out" "$work/watched.err" >&2; return 1; }
+}
+# last_run: what the last run printed.
+last_run() { awk '/^Waiting for changes/ { last = text; text = ""; next } { text = text $0 "\n" } END { printf "%s", last }' "$work/watched.out"; }
+last_has() { last_run | grep -qF -- "$1" || { printf 'wanted: %s\ngot:\n' "$1" >&2; last_run >&2; return 1; }; }
+(cd "$ws/watched" && exec "$haemo" watch --report junit=junit.xml) > "$work/watched.out" 2> "$work/watched.err" &
+watcher=$!
+first_watched_run() { after_runs 1 && last_has "2 scenarios: 2 passed"; }
+expect "haemo watch starts with a run, and its own output starts no other" first_watched_run
+feature_changes() {
+    echo "  # changed" >> "$ws/watched/features/one.feature"
+    after_runs 2 && last_has "features/one.feature  1 passed" && last_has "1 scenario: 1 passed"
+}
+expect "[watch-mode] Feature changes" feature_changes
+step_changes() {
+    echo "// changed" >> "$ws/watched/steps/steps.blood"
+    after_runs 3 && last_has "2 scenarios: 2 passed"
+}
+expect "[watch-mode] Step file changes" step_changes
+broken_feature() {
+    cp "$ws/watched/features/one.feature" "$work/one.feature"
+    echo "  nonsense" >> "$ws/watched/features/one.feature"
+    after_runs 4 && grep -q '^features/one.feature:5:3: error: ' "$work/watched.err" || return 1
+    cp "$work/one.feature" "$ws/watched/features/one.feature"
+    after_runs 5 && last_has "1 scenario: 1 passed"
+}
+expect "[watch-mode] Broken feature" broken_feature
+new_feature() {
+    sed 's/One/Three/' "$work/one.feature" > "$ws/watched/features/three.feature"
+    after_runs 6 && last_has "features/three.feature  1 passed" && last_has "1 scenario: 1 passed"
+}
+expect "[watch-mode] New feature file" new_feature
+# descendants PID: every process that it started, and those that they started.
+descendants() { for child in $(pgrep -P "$1"); do echo "$child"; descendants "$child"; done; }
+stopped_during_a_run() {
+    printf 'Feature: Slow\n  Scenario: Slow\n    When I wait for 60 seconds\n' > "$ws/watched/features/slow.feature"
+    tries=0
+    # The step writes this file, so the test itself is running then, and not only Blood.
+    while [ ! -e "$ws/watched/waiting.txt" ]; do
+        [ $tries -lt 300 ] || { echo "the slow step did not start" >&2; cat "$work/watched.out" "$work/watched.err" >&2; return 1; }
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    started=$(descendants "$watcher")
+    [ "$(echo "$started" | wc -l)" -ge 2 ] || { echo "wanted Blood and its test, got: $started" >&2; return 1; }
+    kill -INT "$watcher"
+    wait "$watcher" || return 1
+    watcher=
+    for pid in $started; do ! kill -0 "$pid" 2>/dev/null || { ps -p "$pid" >&2; return 1; }; done
+}
+expect "[watch-mode] Stopped during a run" stopped_during_a_run
 
 does_not_compile() {
     sed -i.bak 's/w.items += 1/w.items += "one"/' "$ws/outcomes/steps/steps.blood"

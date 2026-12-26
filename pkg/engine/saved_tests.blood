@@ -7,8 +7,8 @@ test "saved results read back unchanged" {
 
 test "a damaged file or another version is refused" {
     assert (try read_saved("{")) is .Err(e) && e.why == "it is damaged"
-    assert (try read_saved("{\"version\":1,\"features\":[{}]}")) is .Err(e) && e.why == "it is damaged"
-    assert (try read_saved("{\"version\":2,\"all\":[]}")) is .Err(e) && e.why.contains("format version 2")
+    assert (try read_saved("{\"version\":2,\"features\":[{}]}")) is .Err(e) && e.why == "it is damaged"
+    assert (try read_saved("{\"version\":3,\"all\":[]}")) is .Err(e) && e.why.contains("format version 3")
     assert (try read_saved("[]")).is_err()
 }
 

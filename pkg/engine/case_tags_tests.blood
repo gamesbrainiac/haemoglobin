@@ -12,8 +12,10 @@ test "tags are spelled the way Blood allows" {
     assert found.0.blood == ["team-payments", "slow_2", "-", "jira-12"]
 }
 
-test "[test-generation] Property tag before support exists" {
-    assert tags_of_case("@property").1 == ["a.feature:3: error: property scenarios (@property) are not supported yet"]
+test "[property-scenarios] Property tag on a plain scenario" {
+    let found = tags_of_case("@property")
+    assert found.1 == ["a.feature:3: error: a @property scenario needs an examples table, with generators such as int(0, 100) in its cells"]
+    assert tags_of_case("@property:50").1[0].contains("takes no value")
 }
 
 test "a timeout needs a number" {

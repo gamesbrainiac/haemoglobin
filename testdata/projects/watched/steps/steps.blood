@@ -1,0 +1,16 @@
+/// Steps for `haemo watch`: a quick one, and one that is still running when it is stopped.
+namespace watched.steps
+
+/// @world
+pub struct World { pub count: u64 }
+
+pub fn World.new() -> World { World { count: 0 } }
+
+/// @when I count
+pub fn count(mut w: World) { w.count += 1 }
+
+/// @when I wait for {int} seconds
+pub fn wait(mut w: World, seconds: i64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("waiting.txt", "")?
+    std.sys.Clock.sleep(std.time.seconds(seconds))
+}

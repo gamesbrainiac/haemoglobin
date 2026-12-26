@@ -1,0 +1,69 @@
+/// Draws the inputs of property scenarios. Generated tests call these. A failing input shrinks towards
+/// the first value that each of them can give.
+namespace haemo
+
+/// A whole number from `low` to `high`, both included. It shrinks towards `low`.
+pub fn draw_u64(mut t: std.Tape, low: u64, high: u64) -> u64 { t.uint_span(low, high) }
+
+/// Like `draw_u64`, for ranges that start below 0.
+pub fn draw_i64(mut t: std.Tape, low: i64, high: i64) -> i64 {
+    // `Tape.int_span` would shrink towards 0. The distance always fits in 64 bits without a sign.
+    offset(low, t.uint_span(0, distance(low, high)))
+}
+
+@overflow(wrap)
+priv fn distance(low: i64, high: i64) -> u64 { high.to_u64() - low.to_u64() }
+
+@overflow(wrap)
+priv fn offset(low: i64, by: u64) -> i64 { (low.to_u64() + by).to_i64() }
+
+/// Text of at most `max` characters, any of which can be in it. It shrinks towards empty text.
+pub fn draw_text(mut t: std.Tape, max: u64) -> str { t.utf8(max) }
+
+/// The place of one of `count` choices, from 0. It shrinks towards the first.
+pub fn draw_choice(mut t: std.Tape, count: u64) -> u64 { t.pick(count) }
+
+/// A generated value as a report shows it.
+@derive(Eq, Show, std.Json)
+pub struct Input {
+    /// The column of the examples table.
+    pub name: str
+    pub value: str
+}
+
+/// Generated text in quotes, with its hidden characters escaped.
+pub fn quoted(text: str) -> str {
+    let out = "\""
+    for c in text.chars() {
+        if c == '"' || c == '\\' {
+            out.push("\\")
+            std.text.push_char(mut out, c)
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if is_hidden(c) {
+            out.push("\\u{${hex(c)}}")
+        } else {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// Controls, spaces of no width, line separators, direction marks and characters without a meaning.
+priv fn is_hidden(c: u32) -> bool {
+    c < 32 || (c >= 0x7F && c < 0xA0) || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E)
+        || (c >= 0x2060 && c <= 0x206F) || (c >= 0xE000 && c <= 0xF8FF) || c == 0xFEFF || c >= 0xFFF0 && c <= 0xFFFF || c >= 0xE0000
+}
+
+priv fn hex(n: u32) -> str {
+    let digits = "0123456789abcdef"
+    let left = n.to_u64()
+    let out = ""
+    loop {
+        let d = left % 16
+        out = "${digits[d..d + 1]}$out"
+        left = left / 16
+        if left == 0 { return out }
+    }
+}

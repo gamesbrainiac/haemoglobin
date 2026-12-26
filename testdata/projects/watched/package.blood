@@ -1,0 +1,6 @@
+Package {
+    name: "watched"
+    caps: []
+    test_caps: [.Clock, .Fs]
+    deps: [Dep { name: "haemo", caps: [] }]
+}

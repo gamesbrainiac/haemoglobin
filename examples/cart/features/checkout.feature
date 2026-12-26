@@ -30,3 +30,13 @@ Feature: Checkout
     When I add a "tea" costing £3.00
     And I pay with "Visa"
     Then the cart has 0 items
+
+  @property
+  Scenario Outline: A discount never raises the total
+    Given an item that costs <price> pence
+    And a discount of <percent>%
+    Then the total is at most <price> pence
+
+    Examples:
+      | price          | percent    |
+      | int(0, 100000) | int(0, 90) |

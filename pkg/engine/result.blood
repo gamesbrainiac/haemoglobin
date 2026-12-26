@@ -47,6 +47,27 @@ pub struct HookFailure {
     pub message: str
 }
 
+/// A generated value.
+@derive(Eq, Show, std.Json)
+pub struct InputValue {
+    /// The column of the examples table.
+    pub name: str
+    pub value: str
+}
+
+/// What a property adds to the result of its case.
+@derive(Eq, Show, std.Json)
+pub struct PropertyResult {
+    /// How many inputs passed. Only for a property that holds.
+    pub tried: u64
+    /// The inputs it failed with. Empty if the step trapped, because Blood then does not say.
+    pub inputs: Vec<InputValue>
+    /// Whether these are the smallest inputs that Blood found.
+    pub reduced: bool
+    /// The command that fails with the same inputs again. Empty if there is none.
+    pub replay: str
+}
+
 @derive(Eq, Show, std.Json)
 pub struct CaseResult {
     /// The title without the feature's name.
@@ -61,6 +82,8 @@ pub struct CaseResult {
     pub message: str
     pub hook: Option<HookFailure>
     pub steps: Vec<StepResult>
+    /// Set for a property that ran.
+    pub property: Option<PropertyResult>
     /// The time that Blood gives for the test, which includes starting its process.
     pub elapsed_ms: Option<u64>
     /// When it ran, in milliseconds since 1970.
@@ -137,6 +160,20 @@ pub fn Run.case_totals(r: Run) -> Totals {
     let t = Totals.new()
     for f in r.features { for c in f.cases { t.add(c.status) } }
     t
+}
+
+/// How many properties hold, and how many inputs they tried together.
+pub fn Run.property_totals(r: Run) -> (u64, u64) {
+    let out: (u64, u64) = (0, 0)
+    for f in r.features {
+        for c in f.cases {
+            if c.property is .Some(p) {
+                if c.status != .Passed { continue }
+                out = (out.0 + 1, out.1 + p.tried)
+            }
+        }
+    }
+    out
 }
 
 pub fn Run.step_totals(r: Run) -> Totals {

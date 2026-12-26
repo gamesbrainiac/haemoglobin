@@ -1,0 +1,62 @@
+namespace haemo
+
+/// Every value that 200 tapes give.
+priv fn drawn_i64(low: i64, high: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for seed in 0..200 {
+        let t = std.tape.fresh(seed)
+        out.push(draw_i64(mut t, low, high))
+    }
+    out
+}
+
+test "[property-scenarios] Range includes both ends" {
+    let seen: Vec<u64> = []
+    for seed in 0..200 {
+        let t = std.tape.fresh(seed)
+        let n = draw_u64(mut t, 1, 3)
+        assert n >= 1 && n <= 3
+        if !seen.contains(n) { seen.push(n) }
+    }
+    assert seen.len() == 3
+}
+
+test "[property-scenarios] Negative range" {
+    let all = drawn_i64(-5, 5)
+    assert !all.any({ n => n < -5 || n > 5 })
+    for i in 0..11 { assert all.contains(i.to_i64() - 5) }
+}
+
+test "a range can be as wide as its type" {
+    assert drawn_i64(std.i64.MIN, std.i64.MAX).any({ n => n < 0 })
+    assert drawn_i64(-7, -7)[0] == -7
+    let t = std.tape.fresh(1)
+    assert draw_u64(mut t, 5, 5) == 5
+    let _ = draw_u64(mut t, 0, std.u64.MAX)
+}
+
+test "[property-scenarios] Text generator" {
+    let longest: u64 = 0
+    for seed in 0..200 {
+        let t = std.tape.fresh(seed)
+        let text = draw_text(mut t, 10)
+        let _ = std.bytes.validate_utf8(std.bytes.of_str(text))?
+        let n: u64 = 0
+        for _ in text.chars() { n += 1 }
+        assert n <= 10
+        longest = std.num.max(longest, n)
+    }
+    assert longest == 10
+}
+
+test "the simplest value is the low end, the first choice or empty text" {
+    let t = std.tape.zeros()
+    assert draw_u64(mut t, 7, 1000) == 7
+    assert draw_i64(mut t, -5, 5) == -5
+    assert draw_choice(mut t, 3) == 0
+    assert draw_text(mut t, 10) == ""
+}
+
+test "hidden characters in text are shown" {
+    assert quoted("a\"b\\ é\n\u{1}\u{200b}\u{feff}") == "\"a\\\"b\\\\ é\\n\\u{1}\\u{200b}\\u{feff}\""
+}

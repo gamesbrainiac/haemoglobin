@@ -1,0 +1,220 @@
+/// Binds the steps of a property, where generated values take the place of example values.
+///
+/// Each placeholder must be the whole of one parameter. To find out, its step is matched with samples
+/// of what the generator gives, in the places of the placeholders.
+namespace haemo.engine
+
+/// A column of a property's examples table.
+@derive(Eq, Show)
+pub struct BoundInput {
+    pub name: str
+    /// The cell as written, such as `int(0, 100)`.
+    pub cell: str
+    pub generator: Generator
+    /// Whether any step uses it. If not, nothing is drawn for it.
+    pub used: bool
+}
+
+/// Reads the generators of `case`. It returns whether all of them are fine.
+priv fn read_inputs(path: str, case: haemo.gherkin.Case, mut inputs: Vec<BoundInput>, mut issues: Vec<Issue>) -> bool {
+    let good = true
+    for v in case.values {
+        try {
+            inputs.push(BoundInput { name: v.column.clone(), cell: v.value.clone(), generator: read_generator(v.value)?, used: false })
+        } catch {
+            BadGenerator { why } => {
+                issues.push(issue(Place { path: path.clone(), line: v.at.line, column: v.at.column }, why))
+                good = false
+            }
+        }
+    }
+    good
+}
+
+/// The variable that holds the drawn value of input `i`. For a choice, it is the place of the choice.
+priv fn input_variable(i: u64) -> str { "input_${i + 1}" }
+
+/// The text of a step with a sample in the place of each placeholder.
+struct Sample {
+    text: str
+    places: Vec<SamplePlace>
+}
+
+@derive(Copy)
+struct SamplePlace {
+    input: u64
+    from: u64
+    to: u64
+}
+
+/// Sample number `n` of `original`. The samples of a choice are its values, and those of a range are
+/// its ends.
+priv fn make_sample(original: str, inputs: Vec<BoundInput>, n: u64) -> Sample {
+    let out = Sample { text: "", places: [] }
+    let at: u64 = 0
+    while at < original.len() {
+        let found: Option<u64> = .None
+        for i in 0..inputs.len() { if found.is_none() && original[at..].starts_with("<${inputs[i].name}>") { found = .Some(i) } }
+        let .Some(i) = found else {
+            let next = original.find_from("<", at + 1) ?? original.len()
+            out.text.push(original[at..next])
+            at = next
+            continue
+        }
+        let end = at + inputs[i].name.len() + 2
+        let quoted = at > 0 && end < original.len() && original.byte(at - 1) == original.byte(end)
+            && (original.byte(end) == '"' || original.byte(end) == '\'')
+        let from = out.text.len()
+        out.text.push(sample_value(inputs[i].generator, quoted, n))
+        out.places.push(SamplePlace { input: i, from, to: out.text.len() })
+        at = end
+    }
+    out
+}
+
+priv fn sample_value(g: Generator, quoted: bool, n: u64) -> str {
+    match g {
+        .Unsigned { low, high } => if n % 2 == 0 { "$low" } else { "$high" },
+        .Signed { low, high } => if n % 2 == 0 { "$low" } else { "$high" },
+        .Choice { values } => {
+            let x = values[n % values.len()].clone()
+            // The quotes that protect a comma are not wanted twice.
+            if quoted && x.len() > 1 && x.starts_with("\"") && x.ends_with("\"") { x[1..x.len() - 1].clone() } else { x }
+        }
+        .Text { .. } => if quoted { "x" } else { "\"x\"" },
+    }
+}
+
+/// How many samples show everything that the inputs can be.
+priv fn sample_count(inputs: Vec<BoundInput>, first: Sample) -> u64 {
+    let out: u64 = 2
+    for p in first.places { if inputs[p.input].generator is .Choice { values } { out = std.num.max(out, values.len()) } }
+    out
+}
+
+/// Binds a step that has placeholders.
+priv fn bind_generated(
+    c: Catalogue, path: str, step: haemo.gherkin.CaseStep, mut inputs: Vec<BoundInput>,
+    unfinished: bool, mut missing: Vec<Missing>, mut issues: Vec<Issue>,
+) -> BoundStep {
+    let nothing = BoundStep { definition: .None, arguments: [] }
+    let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
+    if !step.argument_columns.is_empty() {
+        report_once(mut issues, issue(at, "<${step.argument_columns[0]}> is in the table or doc string of this step, but generated values can only be used in the text of a step"))
+        return nothing
+    }
+    let first = make_sample(step.original, inputs, 0)
+    let samples = [make_sample(step.original, inputs, n) for n in 0..sample_count(inputs, first)]
+    for p in first.places { inputs[p.input].used = true }
+
+    let matches = [[i for i in 0..c.steps.len() if c.steps[i].expression.match_text(s.text).is_some()] for s in samples]
+    let all = [i for i in matches[0] if !matches.any({ m => !m.contains(i) })]
+    if all.is_empty() {
+        let shown = step.clone()
+        shown.text = first.text.clone()
+        for n in 0..samples.len() {
+            if matches[n].is_empty() { continue }
+            // Some values have a function, so a new one is not what is missing.
+            for m in 0..samples.len() {
+                if matches[m].contains(matches[n][0]) { continue }
+                report_once(mut issues, issue(at, "one function must take every generated value, but ${c.steps[matches[n][0]].function.name} matches \"${samples[n].text}\" and not \"${samples[m].text}\""))
+                return nothing
+            }
+        }
+        add_missing(mut missing, path, shown, unfinished)
+        return nothing
+    }
+    let .Some(d) = only_one(c, path, step, all, mut issues) else { return nothing }
+    if !c.steps[d].usable { return nothing }
+    try { BoundStep { definition: .Some(d), arguments: write_generated_arguments(c, c.steps[d], path, step, inputs, samples)? } } catch {
+        e => {
+            report_once(mut issues, e)
+            nothing
+        }
+    }
+}
+
+/// The arguments for `step` after the World, as source.
+priv fn write_generated_arguments(
+    c: Catalogue, d: StepDefinition, path: str, step: haemo.gherkin.CaseStep, inputs: Vec<BoundInput>, samples: Vec<Sample>,
+) -> Vec<str> fails { Issue } {
+    let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
+    let captured = [d.expression.match_text(s.text) ?? [] for s in samples]
+    // Which input fills each parameter.
+    let filled: Vec<Option<u64>> = [.None for _ in captured[0]]
+    for n in 0..samples.len() {
+        for p in samples[n].places {
+            let .Some(i) = parameter_at(captured[n], p) else {
+                let name = inputs[p.input].name.clone()
+                fail issue(at, "a placeholder must fill the whole parameter, but <$name> does not\n  step:       ${step.original}\n  expression: ${d.expression.source}")
+            }
+            filled[i] = .Some(p.input)
+        }
+    }
+    let out: Vec<str> = []
+    for i in 0..filled.len() {
+        let one = captured[0][i].clone()
+        let parser = c.parser(one.type_name)
+        let param = d.function.params[i + 1].clone()
+        let .Some(input) = filled[i] else {
+            out.push(if parser is .Some(f) { parser_call(f, quote(one.value)) } else { literal(at, param, one.value)? })
+            continue
+        }
+        let x = inputs[input].clone()
+        if x.generator is .Choice { values } {
+            let arms: Vec<str> = []
+            for n in 0..values.len() {
+                let value = captured[n][i].value.clone()
+                arms.push(if parser.is_some() { quote(value) } else { literal(at, param, value)? })
+            }
+            let chosen = choose(input_variable(input), arms)
+            out.push(if parser is .Some(f) { parser_call(f, chosen) } else { chosen })
+        } else {
+            out.push(drawn_argument(at, d, param, one.type_name, x, input_variable(input))?)
+        }
+    }
+    if write_last_argument(d, path, step, filled.len())? is .Some(last) { out.push(last.clone()) }
+    out
+}
+
+/// The parameter that a sample fills completely. The quotes of a `{string}` do not count.
+priv fn parameter_at(captured: Vec<Captured>, p: SamplePlace) -> Option<u64> {
+    for i in 0..captured.len() {
+        let x = captured[i].clone()
+        if x.from == p.from && x.to == p.to { return .Some(i) }
+        if x.type_name == "string" && x.from + 1 == p.from && x.to == p.to + 1 { return .Some(i) }
+    }
+    .None
+}
+
+/// An expression that gives the arm for the choice in `variable`.
+priv fn choose(variable: str, arms: Vec<str>) -> str {
+    if arms.len() == 1 { return arms[0].clone() }
+    let out = "match $variable { "
+    for i in 0..arms.len() { out.push(if i + 1 < arms.len() { "$i => ${arms[i]}, " } else { "_ => ${arms[i]} }" }) }
+    out
+}
+
+/// A drawn number or text as the argument for `param`.
+priv fn drawn_argument(at: Place, d: StepDefinition, param: Param, type_name: str, x: BoundInput, variable: str) -> str fails { Issue } {
+    let (low, high) = match x.generator {
+        .Unsigned { low, high } => ("$low", "$high"),
+        .Signed { low, high } => ("$low", "$high"),
+        _ => ("", ""),
+    }
+    let shown = "\n  function:   ${d.function.signature}"
+    if low.is_empty() {
+        if type_name == "string" || type_name == "" { return if param.passing == .Moved { "$variable.clone()" } else { variable.clone() } }
+        fail issue(at, "${x.cell} can give any text, also with spaces or empty, but <${x.name}> is a {$type_name} here; use one_of(...) for it$shown")
+    }
+    if type_name != "int" {
+        fail issue(at, "${x.cell} gives whole numbers for an {int}, but <${x.name}> is a {$type_name} here; use one_of(...) for it$shown")
+    }
+    if (try literal(at, param, low)).is_err() || (try literal(at, param, high)).is_err() {
+        let limits = limits_of(param.type_name)
+        let least = if limits.0 == "0" { "0" } else { "-${limits.0}" }
+        fail issue(at, "${x.cell} gives $low to $high, but `${param.name}: ${param.type_name}` holds $least to ${limits.1}$shown")
+    }
+    let own = if x.generator is .Signed { .. } { "i64" } else { "u64" }
+    if param.type_name == own { variable.clone() } else { "$variable.to_${param.type_name}()" }
+}

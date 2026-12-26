@@ -1,0 +1,62 @@
+namespace haemo.cli
+
+test "docs are written with and without results, and old pages go" {
+    provide { Simulated } {
+        put_two_cases()
+        put("features/b.feature", FEATURE_FILE.replace("Feature: f", "Feature: g"))
+        let r = haemo_run(["docs", "--out", "out/site"])
+        assert r.code == 0 && r.err.is_empty() && r.out == "wrote 2 feature pages and out/site/index.html\n"
+        assert get("out/site/index.html").contains("3 <span class=\"status none\"") && get("out/site/features/b.html").contains("<h1>g</h1>")
+        assert get("out/site/.haemo-docs") == "index.html\nfeatures/a.html\nfeatures/b.html\n"
+        // Nothing is generated or run.
+        assert get("haemo_gen/a_tests.blood") == "(missing)" && get("asked.txt") == "(missing)"
+
+        assert haemo_run(["test", "features/a.feature"]).code == 0
+        std.sys.Fs.remove("features/b.feature")?
+        put("out/site/mine.txt", "mine")
+        assert haemo_run(["docs", "--out", "out/site"]).code == 0
+        assert get("out/site/features/a.html").contains("</span> passed</span>")
+        assert get("out/site/features/b.html") == "(missing)" && get("out/site/mine.txt") == "mine"
+    }
+}
+
+test "[living-docs] Folder with other files" {
+    provide { Simulated } {
+        put_two_cases()
+        put("site/index.html", "mine")
+        let r = haemo_run(["docs"])
+        assert r.code == 2 && r.err.starts_with("site: error: this folder has files that `haemo docs` did not make")
+        assert get("site/index.html") == "mine" && get("site/features/a.html") == "(missing)" && get("site/.haemo-docs") == "(missing)"
+        put("file", "x")
+        assert haemo_run(["docs", "--out", "file"]).code == 2 && get("file") == "x"
+    }
+}
+
+test "docs only delete pages in their own folder" {
+    provide { Simulated } {
+        put_two_cases()
+        put("keep.html", "mine")
+        put("site/.haemo-docs", "../keep.html\n/keep.html\nfeatures/gone.html\n")
+        assert haemo_run(["docs"]).code == 0 && get("keep.html") == "mine"
+    }
+}
+
+test "docs without readable results say so" {
+    provide { Simulated } {
+        put_two_cases()
+        put(SAVED, "{")
+        let r = haemo_run(["docs"])
+        assert r.code == 0 && r.err.contains("every scenario is shown as not run") && get(SAVED) == "{"
+    }
+}
+
+test "docs need features that can be read, but not steps" {
+    provide { Simulated } {
+        put_two_cases()
+        put("features/b.feature", FEATURE_FILE.replace("a cart", "a step that is not written yet"))
+        assert haemo_run(["docs"]).code == 0
+        put("features/b.feature", "nonsense")
+        let r = haemo_run(["docs", "--out", "other"])
+        assert r.code == 2 && r.err.starts_with("features/b.feature:1:") && !std.sys.Fs.exists("other")?
+    }
+}

@@ -4,3 +4,4 @@
 .DS_Store
 testdata/reports/*.new
 .haemo/
+testdata/docs/*.new

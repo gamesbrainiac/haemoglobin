@@ -1,6 +1,8 @@
 Package {
     name: "acceptance"
-    caps: []
+    // This package has no code of its own besides steps. But as it is at the root of the workspace, no
+    // fetched package can get more than this, and `watch` in apps/haemo needs all three.
+    caps: [.Clock, .Env, .Fs]
     test_caps: [.Env, .Fs, .Process]
     deps: [Dep { name: "haemo", caps: [] }]
 }

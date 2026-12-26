@@ -2,8 +2,11 @@ Package {
     name: "haemo.cli"
     entry: "haemo.cli.main"
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+    // `watch` calls the system's own file watcher.
+    ffi: .Some { value: Ffi {} }
     deps: [
         Dep { name: "haemo.engine", caps: [] }
         Dep { name: "haemo.gherkin", caps: [] }
+        Dep { name: "watch", source: .Blood, caps: [.Clock, .Env, .Fs], allow_ffi: true }
     ]
 }

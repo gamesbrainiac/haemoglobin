@@ -1,0 +1,58 @@
+/// `haemo docs`.
+namespace haemo.cli
+
+/// The file that marks a folder as ours. It lists the files that we wrote there, so that only those
+/// are ever deleted.
+const DOCS_MARKER: str = ".haemo-docs"
+
+priv fn docs(o: DocsOptions) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    if o.out.trim().is_empty() { fail stop("--out", "the folder needs a name") }
+    let p = load_project(o.suite)?
+    // Paths in options are relative to the current folder, not to the project.
+    let site = Project { root: o.out.clone(), package_name: "", suites: [] }
+    let old = read_marker(site)?
+    let saved = saved_results(p, "every scenario is shown as not run")
+    let issues: Vec<haemo.engine.Issue> = []
+    let all: Vec<haemo.engine.DocsFeature> = []
+    let generated = [s.generated.clone() for s in p.suites]
+    for s in p.suites {
+        if !file_exists(p.path(s.features))? { fail stop(s.features, "there is no such folder; create it, or set another one in $SETTINGS") }
+        let files = read_all(p, list_files(p, s.features, ".feature", generated)?)?
+        for f in haemo.engine.build_docs(s, files, saved, mut issues) { all.push(f.clone()) }
+    }
+    if haemo.engine.has_errors(issues) { fail Stop { issues } }
+
+    let pages: Vec<str> = ["index.html"]
+    for f in all { pages.push(f.page.clone()) }
+    // The marker comes first and covers the old pages too. If we are stopped halfway, the next run can
+    // still clean up.
+    let listed = pages.clone()
+    for path in old { if !listed.contains(path) { listed.push(path.clone()) } }
+    write_marker(site, listed)?
+    write_file(site, "index.html", haemo.engine.docs_index(p.package_name, all))?
+    for f in all { write_file(site, f.page, haemo.engine.docs_page(f))? }
+    for path in old {
+        if pages.contains(path) || !file_exists(site.path(path))? { continue }
+        try { std.sys.Fs.remove(site.path(path))? } catch { std.sys.IoError { kind, .. } => fail stop(site.path(path), "cannot delete this old page: ${io_message(kind)}") }
+    }
+    write_marker(site, pages)?
+    say("wrote ${count(all.len(), "feature page")} and ${site.path("index.html")}")
+    0
+}
+
+priv fn write_marker(site: Project, files: Vec<str>) needs { std.sys.Fs } fails { Stop } {
+    write_file(site, DOCS_MARKER, "${std.text.join(files, "\n")}\n")?
+}
+
+/// The files that we wrote in the output folder before. It stops if the folder has files and is not
+/// ours.
+priv fn read_marker(site: Project) -> Vec<str> needs { std.sys.Fs } fails { Stop } {
+    if !file_exists(site.root)? { return [] }
+    if file_exists(site.path(DOCS_MARKER))? {
+        // Somebody may have edited it, so a path that leads out of the folder is left alone.
+        return [l.clone() for l in read_file(site, DOCS_MARKER)?.lines() if l.ends_with(".html") && !l.starts_with("/") && !l.contains("\\") && !l.split("/").contains("..")]
+    }
+    let entries = try { std.sys.Fs.list(site.root)? } catch { std.sys.IoError { kind, .. } => fail stop(site.root, "cannot use this as a folder: ${io_message(kind)}") }
+    if !entries.is_empty() { fail stop(site.root, "this folder has files that `haemo docs` did not make, so it will not write there; choose a new or empty folder with --out") }
+    []
+}

@@ -28,6 +28,9 @@ pub fn these_items(mut w: World, items: haemo.Table) fails { haemo.TableError, B
 /// @when I add a/an/another {string} costing {money}
 pub fn add(mut w: World, name: str, price: u64) { w.cart.add(name, price) }
 
+/// @given an item that costs {int} pence
+pub fn item_costing(mut w: World, price: u64) { w.cart.add("tea", price) }
+
 /// @when I remove the {string}
 pub fn remove(mut w: World, name: str) fails { cart.CartError } { w.cart.remove(name)? }
 
@@ -46,6 +49,11 @@ pub fn print_receipt(mut w: World) needs { std.sys.Fs } fails { std.sys.IoError 
 
 /// @then the total is {money}
 pub fn total_is(mut w: World, want: u64) fails { haemo.Mismatch } { haemo.equal("total", w.cart.total(), want)? }
+
+/// @then the total is at most {int} pence
+pub fn total_at_most(mut w: World, limit: u64) fails { haemo.Mismatch } {
+    haemo.is_true("a total of ${w.cart.total()} is at most $limit", w.cart.total() <= limit)?
+}
 
 /// @then the cart has {int} item(s)
 pub fn item_count(mut w: World, want: u64) fails { haemo.Mismatch } {

@@ -32,6 +32,8 @@ pub struct BoundCase {
     pub case: haemo.gherkin.Case
     pub steps: Vec<BoundStep>
     pub tags: CaseTags
+    /// The generated values of a property. Empty for other cases.
+    pub inputs: Vec<BoundInput>
     /// The places in `Catalogue.hooks` of the hooks that run, in the order declared.
     pub before: Vec<u64>
     pub after: Vec<u64>
@@ -62,7 +64,22 @@ pub fn bind_cases(c: Catalogue, features: Vec<FeatureCases>) -> Bound {
         for case in f.cases {
             let tags = read_case_tags(f.path, case, mut out.issues)
             let steps: Vec<BoundStep> = []
+            let inputs: Vec<BoundInput> = []
+            // Without its generators, there is nothing to say about the steps of a property.
+            let ready = !tags.property || read_inputs(f.path, case, mut inputs, mut out.issues)
             for step in case.steps {
+                if !ready {
+                    steps.push(BoundStep { definition: .None, arguments: [] })
+                    continue
+                }
+                if step.text != step.original || !step.argument_columns.is_empty() {
+                    if tags.property {
+                        let bound = bind_generated(c, f.path, step, mut inputs, tags.unfinished, mut missing, mut out.issues)
+                        if bound.definition is .Some(i) { if counted.insert((i, step.at.line)) { out.uses[i] += 1 } }
+                        steps.push(bound)
+                        continue
+                    }
+                }
                 let found = find_definition(c, f.path, step, mut out.issues)
                 if found is .None {
                     let has_none = !c.steps.any({ d => d.expression.match_text(step.text).is_some() })
@@ -80,6 +97,7 @@ pub fn bind_cases(c: Catalogue, features: Vec<FeatureCases>) -> Bound {
                 before: hooks_for(c, .Before, case.tags),
                 after: hooks_for(c, .After, case.tags),
                 tags,
+                inputs,
             })
         }
         out.features.push(BoundFeature { path: f.path.clone(), cases })
@@ -91,6 +109,11 @@ pub fn bind_cases(c: Catalogue, features: Vec<FeatureCases>) -> Bound {
 /// The definition that matches `step`. Several are an error.
 priv fn find_definition(c: Catalogue, path: str, step: haemo.gherkin.CaseStep, mut issues: Vec<Issue>) -> Option<u64> {
     let found = [i for i in 0..c.steps.len() if c.steps[i].expression.match_text(step.text).is_some()]
+    only_one(c, path, step, found, mut issues)
+}
+
+/// The only one of the definitions in `found`, which all match `step`.
+priv fn only_one(c: Catalogue, path: str, step: haemo.gherkin.CaseStep, found: Vec<u64>, mut issues: Vec<Issue>) -> Option<u64> {
     if found.is_empty() { return .None }
     if found.len() == 1 { return .Some(found[0]) }
     let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }

@@ -1,0 +1,133 @@
+/// The model of the living docs: every feature as it is written now, with its latest results.
+namespace haemo.engine
+
+/// One feature file, and where its page goes.
+pub struct DocsFeature {
+    /// Empty when the project has only one suite.
+    pub suite: str
+    pub path: str
+    /// The path of its page in the site.
+    pub page: str
+    pub feature: haemo.gherkin.Feature
+    pub groups: Vec<DocsGroup>
+}
+
+/// The scenarios of a rule, or the ones before the first rule.
+pub struct DocsGroup {
+    pub rule: Option<haemo.gherkin.Rule>
+    pub background: Option<haemo.gherkin.Background>
+    pub scenarios: Vec<DocsScenario>
+}
+
+pub struct DocsScenario {
+    pub scenario: haemo.gherkin.Scenario
+    /// Those of the feature and the rule too, and of every examples table.
+    pub tags: Vec<str>
+    /// One for each example row. A scenario without examples has one.
+    pub cases: Vec<DocsCase>
+}
+
+pub struct DocsCase {
+    /// The title without the feature's name.
+    pub name: str
+    pub case: haemo.gherkin.Case
+    /// `.None` if it did not run, or was changed since.
+    pub result: Option<CaseResult>
+}
+
+@derive(Copy, Eq, Show)
+pub enum DocsStatus { Passed, Failed, Skipped, NoResult, NotRun }
+
+/// The status in words, as pages show it and the filter compares it.
+pub fn DocsStatus.word(s: DocsStatus) -> str {
+    match s {
+        .Passed => "passed",
+        .Failed => "failed",
+        .Skipped => "skipped",
+        .NoResult => "no result",
+        .NotRun => "not run",
+    }
+}
+
+const DOCS_STATUSES: [DocsStatus; 5] = [.Passed, .Failed, .Skipped, .NoResult, .NotRun]
+
+pub fn DocsCase.status(c: DocsCase) -> DocsStatus {
+    let .Some(r) = c.result else { return .NotRun }
+    match r.status {
+        .Passed => .Passed,
+        .Failed => .Failed,
+        .Skipped => .Skipped,
+        .Unknown => .NoResult,
+    }
+}
+
+/// The status of all the rows together. The first of these that any row has: failed, no result, not
+/// run, passed, skipped.
+pub fn DocsScenario.status(s: DocsScenario) -> DocsStatus {
+    let order: Vec<DocsStatus> = [.Failed, .NoResult, .NotRun, .Passed, .Skipped]
+    for wanted in order { if s.cases.any({ c => c.status() == wanted }) { return wanted } }
+    .NotRun
+}
+
+/// The docs of one suite. Files that cannot be read as features are reported in `issues`, and files
+/// without a feature are left out.
+pub fn build_docs(suite: Suite, files: Vec<SourceFile>, saved: Vec<FeatureResult>, mut issues: Vec<Issue>) -> Vec<DocsFeature> {
+    let out: Vec<DocsFeature> = []
+    for f in files {
+        let read = read_feature_cases(f, mut issues)
+        let .Ok(doc) = (try haemo.gherkin.parse(f.text)) else { continue }
+        let .Some(feature) = doc.feature else { continue }
+        let names = short_names(read)
+        let results = cases_of(saved, suite.name, f.path)
+        let cases = [DocsCase { name: names[i].clone(), case: read.cases[i].clone(), result: current_result(results, names[i], read.cases[i]) } for i in 0..names.len()]
+        let groups: Vec<DocsGroup> = [DocsGroup { rule: .None, background: feature.background.clone(), scenarios: docs_scenarios(feature.scenarios, cases) }]
+        for r in feature.rules {
+            groups.push(DocsGroup { rule: .Some(r.clone()), background: r.background.clone(), scenarios: docs_scenarios(r.scenarios, cases) })
+        }
+        let folder = if suite.name.is_empty() { "features" } else { "features/${suite.name}" }
+        out.push(DocsFeature {
+            suite: suite.name.clone(),
+            path: f.path.clone(),
+            page: "$folder/${inner_path(suite, f.path)}.html",
+            feature: feature.clone(),
+            groups,
+        })
+    }
+    out
+}
+
+/// The titles of the cases, without the feature's name.
+priv fn short_names(f: FeatureCases) -> Vec<str> { [t[f.about.name.len() + " > ".len()..].clone() for t in titles_of(f)] }
+
+priv fn docs_scenarios(scenarios: Vec<haemo.gherkin.Scenario>, cases: Vec<DocsCase>) -> Vec<DocsScenario> {
+    let out: Vec<DocsScenario> = []
+    for s in scenarios {
+        let own: Vec<DocsCase> = []
+        let tags: Vec<str> = []
+        for c in cases {
+            if c.case.line != s.at.line { continue }
+            add_new(mut tags, c.case.tags)
+            own.push(DocsCase { name: c.name.clone(), case: c.case.clone(), result: c.result.clone() })
+        }
+        out.push(DocsScenario { scenario: s.clone(), tags, cases: own })
+    }
+    out
+}
+
+/// The saved result of a case, if its steps are still the ones that ran.
+priv fn current_result(results: Vec<CaseResult>, name: str, case: haemo.gherkin.Case) -> Option<CaseResult> {
+    let .Some(r) = find_case(results, name) else { return .None }
+    if r.steps.len() != case.steps.len() { return .None }
+    for i in 0..r.steps.len() {
+        let s = case.steps[i].clone()
+        let table: Vec<Vec<str>> = []
+        let doc: Option<str> = .None
+        match s.argument {
+            .None => {},
+            .Doc(d) => { doc = .Some(d.content.clone()) },
+            .Table(rows) => { for row in rows { table.push([x.value.clone() for x in row.cells]) } },
+        }
+        if r.steps[i].text != s.text || r.steps[i].table != table || r.steps[i].doc != doc { return .None }
+    }
+    .Some(r)
+}

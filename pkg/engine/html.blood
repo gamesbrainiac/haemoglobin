@@ -1,0 +1,178 @@
+/// The parts that every page of the docs shares. A page holds its own styles and scripts, so that it
+/// needs nothing else.
+namespace haemo.engine
+
+/// `text` as HTML, also inside double quotes. Characters that HTML has no way to write are shown as
+/// `\u{1b}`.
+pub fn escape_html(text: str) -> str {
+    let out = std.text.Builder.new()
+    for c in text.chars() {
+        if c == '&' {
+            out.push_str("&amp;")
+        } else if c == '<' {
+            out.push_str("&lt;")
+        } else if c == '>' {
+            out.push_str("&gt;")
+        } else if c == '"' {
+            out.push_str("&quot;")
+        } else if (c < 32 && c != '\n' && c != '\t') || (c >= 0x7F && c < 0xA0) {
+            out.push_str("\\u{")
+            out.push_str(hex(c))
+            out.push_str("}")
+        } else {
+            out.push_char(c)
+        }
+    }
+    out.finish()
+}
+
+/// A relative path as the target of a link. Everything but plain characters is escaped.
+priv fn link_path(path: str) -> str {
+    let out = ""
+    let digits = "0123456789ABCDEF"
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if is_word_char(b.to_u32()) || b == '/' || b == '.' || b == '-' {
+            out.push(path[i..i + 1])
+        } else {
+            let (high, low) = ((b / 16).to_u64(), (b % 16).to_u64())
+            out.push("%${digits[high..high + 1]}${digits[low..low + 1]}")
+        }
+    }
+    out
+}
+
+/// Opens a page, up to and including `<main>`.
+priv fn open_page(mut l: Lines, title: str) {
+    l.add("<!DOCTYPE html>")
+    l.add("<html lang=\"en\">")
+    l.add("<head>")
+    l.add("<meta charset=\"utf-8\">")
+    // The browser itself then refuses to load anything from outside the page.
+    l.add("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">")
+    l.add("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+    l.add("<meta name=\"color-scheme\" content=\"light dark\">")
+    l.add("<title>${escape_html(one_line(title))}</title>")
+    l.add("<link rel=\"icon\" href=\"data:,\">")
+    l.add("<style>")
+    l.add(STYLES)
+    l.add("</style>")
+    l.add("</head>")
+    l.add("<body>")
+}
+
+priv fn close_page(mut l: Lines) {
+    l.add("</body>")
+    l.add("</html>")
+}
+
+/// The status as a symbol and a word, so that it does not depend on colour.
+priv fn status_badge(s: DocsStatus) -> str {
+    let (class, mark) = match s {
+        .Passed => ("passed", "✓"),
+        .Failed => ("failed", "✗"),
+        .Skipped => ("skipped", "–"),
+        .NoResult => ("none", "?"),
+        .NotRun => ("none", "○"),
+    }
+    "<span class=\"status $class\"><span aria-hidden=\"true\">$mark</span> ${s.word()}</span>"
+}
+
+priv fn tag_list(tags: Vec<str>) -> str {
+    if tags.is_empty() { return "" }
+    "<span class=\"tags\">${std.text.join(["<span class=\"tag\">${escape_html(t)}</span>" for t in tags], " ")}</span>"
+}
+
+/// A description, with a paragraph for each part between blank lines.
+priv fn add_description(mut l: Lines, text: str) {
+    let part: Vec<str> = []
+    for line in text.split("\n") {
+        if !line.trim().is_empty() {
+            part.push(escape_html(line.trim()))
+            continue
+        }
+        if !part.is_empty() { l.add("<p>${std.text.join(part, "\n")}</p>") }
+        part.clear()
+    }
+    if !part.is_empty() { l.add("<p>${std.text.join(part, "\n")}</p>") }
+}
+
+/// A time in milliseconds since 1970, to the minute.
+priv fn time_element(ms: i64) -> str {
+    let full = std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1000000 })
+    let shown = if full.len() > 16 { "${full[..10]} ${full[11..16]} UTC" } else { full.clone() }
+    "<time datetime=\"$full\">$shown</time>"
+}
+
+const STYLES: str = """
+    :root {
+      color-scheme: light dark;
+      --page: #f7f8fa; --sheet: #ffffff; --ink: #1c2430; --quiet: #55606f; --line: #d9dee5;
+      --link: #1d4f9c; --chip: #e9edf3; --passed: #17683a; --failed: #b0261c; --skipped: #745000;
+      --failed-sheet: #fdf0ee;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161c; --sheet: #1a2029; --ink: #e4e9f0; --quiet: #a3aebd; --line: #323b48;
+        --link: #8fb8f6; --chip: #283140; --passed: #72cf98; --failed: #ff9d92; --skipped: #e2bd62;
+        --failed-sheet: #33201f;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0 auto; padding: 2rem 1.25rem 5rem; max-width: 52rem; background: var(--page); color: var(--ink);
+      font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-wrap: anywhere;
+    }
+    a { color: var(--link); text-underline-offset: 0.2em; }
+    :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; border-radius: 2px; }
+    h1 { font-size: 2rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0.25rem 0 0.75rem; text-wrap: balance; }
+    h2 { font-size: 1.3rem; line-height: 1.3; margin: 0; }
+    h3 { font-size: 1.1rem; line-height: 1.35; margin: 0; }
+    p { margin: 0.5rem 0; max-width: 42rem; white-space: pre-line; }
+    code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875em; }
+    pre { margin: 0.4rem 0; white-space: pre-wrap; }
+    .kind { color: var(--quiet); font-size: 0.875rem; }
+    .path { color: var(--quiet); }
+    .tag { display: inline-block; background: var(--chip); border-radius: 0.25rem; padding: 0 0.4rem; font-size: 0.8125rem; }
+    .status { font-weight: 600; font-size: 0.875rem; white-space: nowrap; color: var(--quiet); }
+    .status.passed { color: var(--passed); }
+    .status.failed { color: var(--failed); }
+    .status.skipped { color: var(--skipped); }
+    .rule { margin-top: 3rem; padding-top: 1.5rem; border-top: 2px solid var(--line); }
+    .block { background: var(--sheet); border: 1px solid var(--line); border-radius: 0.5rem; padding: 1rem 1.25rem; margin: 1.25rem 0; }
+    .block.background { background: none; border-style: dashed; }
+    .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; align-items: baseline; }
+    .about { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; margin: 0.25rem 0; color: var(--quiet); font-size: 0.875rem; }
+    .steps { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+    .steps > li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr) auto; gap: 0 0.75rem; padding: 0.2rem 0; }
+    .steps .keyword { text-align: right; color: var(--quiet); }
+    .steps .more { grid-column: 2 / -1; }
+    .steps > li.failed { background: var(--failed-sheet); border-radius: 0.25rem; }
+    .message { border-left: 3px solid var(--failed); padding: 0.25rem 0.75rem; }
+    .problem { background: var(--failed-sheet); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-top: 1rem; }
+    .problem h3, .problem h4 { font-size: 1rem; margin: 0; }
+    .scroll { overflow-x: auto; margin: 0.5rem 0; }
+    table { border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+    caption { text-align: left; color: var(--quiet); font-size: 0.875rem; padding-bottom: 0.25rem; }
+    th, td { text-align: left; border: 1px solid var(--line); padding: 0.2rem 0.65rem; overflow-wrap: normal; }
+    th { background: var(--chip); font-weight: 600; }
+    form { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: end; margin: 1.5rem 0 0.5rem; }
+    label { display: grid; gap: 0.2rem; font-size: 0.875rem; color: var(--quiet); }
+    label.wide { flex: 1 1 14rem; }
+    input, select, button {
+      font: inherit; font-size: 1rem; color: var(--ink); background: var(--sheet); border: 1px solid var(--quiet);
+      border-radius: 0.35rem; padding: 0.35rem 0.6rem; min-height: 2.4rem; width: 100%;
+    }
+    button { width: auto; cursor: pointer; }
+    .feature { margin-top: 2rem; }
+    .scenarios { list-style: none; margin: 0.5rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+    .scenarios > li { display: flex; flex-wrap: wrap; gap: 0.1rem 0.75rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+    .scenarios .name { flex: 1 1 16rem; }
+    @media (max-width: 34rem) {
+      .steps > li { grid-template-columns: minmax(0, 1fr) auto; }
+      .steps .keyword { grid-column: 1 / -1; text-align: left; font-size: 0.875rem; }
+      .steps .more { grid-column: 1 / -1; }
+    }
+    @media print { form { display: none; } .block { break-inside: avoid; } }
+    """

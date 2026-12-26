@@ -2,10 +2,16 @@ namespace haemo
 
 test "a step failure is reported on one line of JSON" {
     let f = step_failure("f.feature:8", 2, "total: wanted \"4\",\ngot 3")
-    assert f.report("f.feature:6") == "haemo:v1:{\"case\":\"f.feature:6\",\"at\":\"f.feature:8\",\"phase\":\"step\",\"step\":2,\"name\":\"\",\"detail\":\"total: wanted \\\"4\\\",\\ngot 3\"}"
+    assert f.report("f.feature:6") == "haemo:v1:{\"case\":\"f.feature:6\",\"at\":\"f.feature:8\",\"phase\":\"step\",\"step\":2,\"name\":\"\",\"detail\":\"total: wanted \\\"4\\\",\\ngot 3\",\"inputs\":null}"
 }
 
 test "a hook failure is placed at its case and names the hook" {
     let f = hook_failure(.After, "cart.close", "busy")
-    assert f.report("f.feature:6") == "haemo:v1:{\"case\":\"f.feature:6\",\"at\":\"f.feature:6\",\"phase\":\"after\",\"step\":null,\"name\":\"cart.close\",\"detail\":\"busy\"}"
+    assert f.report("f.feature:6") == "haemo:v1:{\"case\":\"f.feature:6\",\"at\":\"f.feature:6\",\"phase\":\"after\",\"step\":null,\"name\":\"cart.close\",\"detail\":\"busy\",\"inputs\":null}"
+}
+
+test "the inputs of a property are part of the report" {
+    let f = step_failure("f.feature:8", 0, "x")
+    let inputs: Vec<Input> = [Input { name: "price", value: "41" }]
+    assert f.report_inputs("f.feature:6", inputs).ends_with(",\"detail\":\"x\",\"inputs\":[{\"name\":\"price\",\"value\":\"41\"}]}")
 }

@@ -1,4 +1,5 @@
-/// Writes the test file of a feature: a function and a test for each case.
+/// Writes the test file of a feature: a function and a test for each case. The test of a property
+/// draws the values, and passes them to the function.
 ///
 /// The function stops at the first failure with a `haemo.StepFailure`, so that its `defer`s run the
 /// `@after` hooks, and the test then prints the failure.
@@ -70,15 +71,61 @@ priv fn write_case(mut l: Lines, c: Catalogue, suite: Suite, f: BoundFeature, in
         l.add("test ${quote(title)} { std.test.fail_msg(${quote(b.tags.skip ?? "not runnable")}) }")
         return
     }
-    l.open("test ${quote(title)} {")
+    let used = [i for i in 0..b.inputs.len() if b.inputs[i].used]
+    let call = "$name(${std.text.join([input_variable(i) for i in used], ", ")})"
+    if b.tags.property {
+        l.open("test ${quote(title)} (${if used.is_empty() { "_seed: u64, mut _t" } else { "seed: u64, mut t" }}: std.Tape) {")
+        for i in used {
+            l.add("// <${one_line(b.inputs[i].name)}>: ${one_line(b.inputs[i].cell)}")
+            l.add("let ${input_variable(i)} = ${draw_call(b.inputs[i].generator)}")
+        }
+    } else {
+        l.open("test ${quote(title)} {")
+    }
     if !suite.layers.is_empty() { l.open("provide { ${std.text.join(suite.layers, ", ")} } {") }
     if can_fail {
-        l.add("try { $name()? } catch { e => std.test.fail_msg(e.report(${quote("${f.path}:$line")})) }")
+        let place = quote("${f.path}:$line")
+        let report = if b.tags.property {
+            "report_inputs($place, [${std.text.join([input_record(i, b.inputs[i]) for i in used], ", ")}])"
+        } else {
+            "report($place)"
+        }
+        l.add("try { $call? } catch { e => std.test.fail_msg(e.$report) }")
     } else {
-        l.add("$name()")
+        l.add(call)
     }
     if !suite.layers.is_empty() { l.close("}") }
     l.close("}")
+}
+
+/// The expression that draws a value. For a choice, that is its place.
+priv fn draw_call(g: Generator) -> str {
+    match g {
+        .Unsigned { low, high } => "haemo.draw_u64(mut t, $low, $high)",
+        .Signed { low, high } => "haemo.draw_i64(mut t, $low, $high)",
+        .Choice { values } => "haemo.draw_choice(mut t, ${values.len()})",
+        .Text { max } => "haemo.draw_text(mut t, $max)",
+    }
+}
+
+/// The type of what `draw_call` gives.
+priv fn drawn_type(g: Generator) -> str {
+    match g {
+        .Signed { .. } => "i64",
+        .Text { .. } => "str",
+        _ => "u64",
+    }
+}
+
+/// The `haemo.Input` that tells a report the drawn value of input `i`.
+priv fn input_record(i: u64, x: BoundInput) -> str {
+    let variable = input_variable(i)
+    let value = match x.generator {
+        .Choice { values } => choose(variable, [quote(v) for v in values]),
+        .Text { .. } => "haemo.quoted($variable)",
+        _ => "\"$$$variable\"",
+    }
+    "haemo.Input { name: ${quote(x.name)}, value: $value }"
 }
 
 /// The definition of a bound step.
@@ -138,7 +185,8 @@ priv fn write_need_comments(mut l: Lines, functions: Vec<Function>) {
 priv fn write_case_function(mut l: Lines, c: Catalogue, f: BoundFeature, b: BoundCase, name: str, can_fail: bool, after: Vec<u64>) {
     let functions = functions_of(c, b)
     write_need_comments(mut l, functions)
-    l.open("priv fn $name() ${needs_clause(functions)}${if can_fail { "fails { haemo.StepFailure } " } else { "" }}{")
+    let inputs = ["${input_variable(i)}: ${drawn_type(b.inputs[i].generator)}" for i in 0..b.inputs.len() if b.inputs[i].used]
+    l.open("priv fn $name(${std.text.join(inputs, ", ")}) ${needs_clause(functions)}${if can_fail { "fails { haemo.StepFailure } " } else { "" }}{")
     if c.build is .Some(build) {
         let call = "${build.name}()"
         if build.fails.is_empty() {

@@ -1,0 +1,98 @@
+namespace haemo.engine
+
+const COUNTERS: str = "/// @when I add {int} item(s)\npub fn add(mut w: World, n: u64) fails { Bad } {}\n/// @when I add a small {int}\npub fn small(mut w: World, n: u8) {}\n/// @when it is called {string}\npub fn call(mut w: World, name: str) {}\n/// @when I pick {word}\npub fn pick(mut w: World, name: str) {}\n"
+
+/// Binds a property with one step, on line 4. The cells of its only row are on line 7.
+priv fn bind_property(source: str, step: str, header: str, row: str) -> Bound {
+    bind_feature(source, "Feature: f\n  @property\n  Scenario Outline: s\n    When $step\n    Examples:\n      | $header |\n      | $row |\n")
+}
+
+/// The arguments of that step.
+priv fn property_arguments(source: str, step: str, header: str, row: str) -> Vec<str> {
+    let b = bind_property(source, step, header, row)
+    if b.issues.is_empty() { b.features[0].cases[0].steps[0].arguments.clone() } else { errors_of(b) }
+}
+
+test "[property-scenarios] Unknown generator" {
+    let errors = errors_of(bind_property(COUNTERS, "I add <n> items", "n", "integer(1, 2)"))
+    assert errors == ["a.feature:7:9: error: there is no generator \"integer\"; the generators are int(low, high), bool(), one_of(a, b, ...) and text(max)"]
+}
+
+test "[property-scenarios] Empty range" {
+    let errors = errors_of(bind_property(COUNTERS, "I add <n> items", "n", "int(5, 1)"))
+    assert errors == ["a.feature:7:9: error: the low end of int(5, 1) is above the high end"]
+}
+
+test "[property-scenarios] Placeholder inside a parameter" {
+    let errors = errors_of(bind_property(COUNTERS, "it is called \"item <n>\"", "n", "int(0, 9)"))
+    assert errors.len() == 1 && errors[0].starts_with("a.feature:4:5: error: a placeholder must fill the whole parameter, but <n> does not\n")
+    // Text that is not a parameter at all is no better.
+    let fixed = errors_of(bind_property("/// @when I add 1 item\npub fn one(mut w: World) {}\n", "I add <n> item", "n", "int(1, 1)"))
+    assert fixed.len() == 1 && fixed[0].contains("must fill the whole parameter")
+}
+
+test "[property-scenarios] Generator does not fit the parameter" {
+    let errors = errors_of(bind_property(COUNTERS, "I add a small <n>", "n", "int(0, 1000)"))
+    assert errors.len() == 1 && errors[0].starts_with("a.feature:4:5: error: int(0, 1000) gives 0 to 1000, but `n: u8` holds 0 to 255\n")
+    assert property_arguments(COUNTERS, "I add <n> items", "n", "int(-1, 5)")[0].contains("gives -1 to 5, but `n: u64` holds 0 to")
+    assert property_arguments(COUNTERS, "I pick <n>", "n", "int(1, 5)")[0].contains("<n> is a {word} here; use one_of(...)")
+    assert property_arguments(COUNTERS, "I pick \"<n>\"", "n", "text(5)")[0].contains("must fill the whole parameter")
+}
+
+test "generated values become typed arguments" {
+    assert property_arguments(COUNTERS, "I add <n> items", "n", "int(0, 1000)") == ["input_1"]
+    assert property_arguments(COUNTERS, "I add a small <n>", "n", "int(0, 255)") == ["input_1.to_u8()"]
+    assert property_arguments(COUNTERS, "it is called \"<é name>\"", "é name", "text(5)") == ["input_1"]
+    assert property_arguments(COUNTERS, "it is called <n>", "n", "text(5)") == ["input_1"]
+    assert property_arguments(COUNTERS, "I pick <n>", "x | n", "int(0, 1) | one_of(tea, milk, $)") == ["match input_2 { 0 => \"tea\", 1 => \"milk\", _ => \"$$$$\" }"]
+    assert property_arguments(COUNTERS, "I pick <n>", "n", "bool()") == ["match input_1 { 0 => \"false\", _ => \"true\" }"]
+    assert property_arguments(COUNTERS, "it is called \"<n>\"", "n", "one_of(\"a, b\", c)") == ["match input_1 { 0 => \"a, b\", _ => \"c\" }"]
+    assert property_arguments(COUNTERS, "I add <n> items", "n", "one_of(3, 007)") == ["match input_1 { 0 => 3, _ => 7 }"]
+    assert property_arguments(COLOURS, "it is <c>", "c", "one_of(red, blue)") == ["cart.read_colour(match input_1 { 0 => \"red\", _ => \"blue\" })?"]
+}
+
+test "a step must have one function for every generated value" {
+    let two = "/// @when it is red\npub fn red(mut w: World) {}\n/// @when it is blue\npub fn blue(mut w: World) {}\n"
+    assert property_arguments(two, "it is <c>", "c", "one_of(red, blue)")[0].contains("cart.red matches \"it is red\" and not \"it is blue\"")
+    assert property_arguments(COUNTERS, "£ I lose <n> items", "n", "int(3, 9)")[0].contains("/// @when £ I lose {int} items\n")
+}
+
+test "generated values stay out of tables and doc strings" {
+    let feature = "Feature: f\n  @property\n  Scenario Outline: s\n    When I pick x\n      | <n> |\n    Examples:\n      | n |\n      | int(0, 1) |\n"
+    assert errors_of(bind_feature(COUNTERS, feature))[0].contains("generated values can only be used in the text of a step")
+}
+
+test "a background step is not a property's" {
+    let feature = "Feature: f\n  Background:\n    When I add 2 items\n  @property\n  Scenario Outline: s\n    When I add <n> items\n    Examples:\n      | n | unused |\n      | int(0, 1) | bool() |\n"
+    let b = bind_feature(COUNTERS, feature)
+    assert b.issues.is_empty() && b.uses[0] == 2
+    assert [s.arguments[0].clone() for s in b.features[0].cases[0].steps] == ["2", "input_1"]
+    assert [i.used for i in b.features[0].cases[0].inputs] == [true, false]
+}
+
+/// `scripts/e2e-test` runs the same file.
+test "the generated properties are the expected ones" {
+    provide { std.sys.Host } {
+        let root = "testdata/projects/properties"
+        let feature = "features/pure/properties.feature"
+        let suite = choose_suites("haemo.toml", read_settings("haemo.toml", std.sys.Fs.read_text("$root/haemo.toml")?)?, .Some("pure"))?[0].clone()
+        let p = plan_suite(
+            suite, "properties",
+            [SourceFile { path: feature.clone(), text: std.sys.Fs.read_text("$root/$feature")? }],
+            [SourceFile { path: "steps/steps.blood", text: std.sys.Fs.read_text("$root/steps/steps.blood")? }],
+        )
+        assert p.issues.is_empty()
+        assert p.files[0].text == std.sys.Fs.read_text("$root/expected/pure/properties_tests.blood.txt")?
+    }
+}
+
+test "[test-generation] Property tag" {
+    let feature = "Feature: f\n  @property\n  Scenario Outline: s\n    When I add <n> items\n    And it is called \"<t>\"\n    Examples:\n      | n | t |\n      | int(0, 9) | text(5) |\n      | int(-2, -1) | one_of(a, b) |\n"
+    let p = plan_one(COUNTERS.replace("n: u64", "n: i64"), feature)
+    assert p.issues.is_empty()
+    assert p.files[0].text.contains("priv fn case_8(input_1: u64, input_2: str) fails { haemo.StepFailure } {\n")
+    assert p.files[0].text.contains("cart.add(mut w, input_1.to_i64())?")
+    let test_text = "test \"f > s #1\" (seed: u64, mut t: std.Tape) {\n    // <n>: int(0, 9)\n    let input_1 = haemo.draw_u64(mut t, 0, 9)\n    // <t>: text(5)\n    let input_2 = haemo.draw_text(mut t, 5)\n    try { case_8(input_1, input_2)? } catch { e => std.test.fail_msg(e.report_inputs(\"features/a.feature:8\", [haemo.Input { name: \"n\", value: \"$$input_1\" }, haemo.Input { name: \"t\", value: haemo.quoted(input_2) }])) }\n}\n"
+    assert p.files[0].text.contains(test_text)
+    assert p.files[0].text.contains("test \"f > s #2\" (seed: u64, mut t: std.Tape) {\n    // <n>: int(-2, -1)\n    let input_1 = haemo.draw_i64(mut t, -2, -1)\n")
+}

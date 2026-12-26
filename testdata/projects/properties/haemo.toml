@@ -1,0 +1,7 @@
+[suites.pure]
+steps = "steps"
+
+# Properties cannot use the real file system, so this suite is refused.
+[suites.disk]
+steps = "steps"
+layers = ["std.sys.SystemFs"]

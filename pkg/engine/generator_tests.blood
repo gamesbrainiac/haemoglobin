@@ -1,0 +1,24 @@
+namespace haemo.engine
+
+priv fn why_not(cell: str) -> str { if (try read_generator(cell)) is .Err(e) { e.why.clone() } else { "" } }
+
+test "the four generators are read" {
+    assert read_generator("int(0, 1000)")? == .Unsigned { low: 0, high: 1000 }
+    assert read_generator(" int( -5 ,5 ) ")? == .Signed { low: -5, high: 5 }
+    assert read_generator("int(-9223372036854775808, -1)")? == .Signed { low: std.i64.MIN, high: -1 }
+    assert read_generator("int(0, 18446744073709551615)")? == .Unsigned { low: 0, high: std.u64.MAX }
+    assert read_generator("bool()")? == .Choice { values: ["false", "true"] }
+    assert read_generator("one_of(tea, \"a, b\", £1.00)")? == .Choice { values: ["tea", "\"a, b\"", "£1.00"] }
+    assert read_generator("text(10)")? == .Text { max: 10 }
+}
+
+test "mistakes in generators are explained" {
+    assert why_not("tea").contains("\"tea\" is not a generator")
+    assert why_not("int(1)").contains("needs two whole numbers")
+    assert why_not("int(a, 5)").contains("\"a\" is not one") && why_not("int(1, 99999999999999999999)").contains("64 bits")
+    assert why_not("int(-1, 18446744073709551615)").contains("cannot end above")
+    assert why_not("int(1, -1)").contains("above the high end")
+    assert why_not("bool(1)").contains("takes nothing")
+    assert why_not("one_of()").contains("at least one") && why_not("one_of(a,)").contains("is empty")
+    assert why_not("text()").contains("text(max)") && why_not("text(0)").contains("text(max)") && why_not("text(5000)").contains("text(max)")
+}

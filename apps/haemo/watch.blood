@@ -1,0 +1,136 @@
+/// `haemo watch`. When to run is decided by `haemo.engine.Scheduler`; this feeds it and does the runs.
+namespace haemo.cli
+
+/// How often to look for Ctrl-C when nothing changes.
+const IDLE_MS: u64 = 200
+
+/// What is watched, and how to name the paths in it.
+struct Root {
+    /// The folder that is watched, without symbolic links.
+    folder: str
+    /// The project's folder, without symbolic links.
+    project: str
+    /// The folders that had features or steps when we last looked, to notice when one is gone.
+    folders: Vec<str>
+}
+
+priv fn watch_features(o: TestOptions) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stop } {
+    let p = load_project(o.suite)?
+    let scheduler = haemo.engine.Scheduler.new(what_to_watch(p, o)?)
+    let root = Root { folder: resolve(watched_folder(p)?)?, project: resolve(if p.root.is_empty() { "." } else { p.root.clone() })?, folders: [] }
+    root.folders = folders_of(p)
+    let signals = try { std.sys.Signals.open(stop_signals())? } catch { std.sys.IoError { kind, .. } => fail stop("haemo watch", "cannot listen for Ctrl-C: ${io_message(kind)}") }
+    defer { std.sys.Signals.close(move signals) ?? () }
+    // It starts before the first run, so that nothing is missed.
+    let watcher = try { watch.Watch.open(watch.Config { ignore: [".git", ".blood", ".haemo", "node_modules"], coalesce_ms: 20, gitignore: false })? } catch {
+        std.sys.IoError { kind, .. } => fail stop("haemo watch", "cannot watch files: ${io_message(kind)}")
+    }
+    defer watch.Watch.close(move watcher)
+    if watcher.attach(root.folder).is_none() { fail stop(root.folder, "cannot watch this folder") }
+
+    while (std.sys.Signals.try_recv(signals) ?? .None).is_none() {
+        let now = now_ms()
+        if scheduler.start(now) is .Some(scope) {
+            let stopped = watched_run(o, scope)
+            if stopped is .Some(issues) {
+                // Ctrl-C ends the run with an error that is nobody's mistake.
+                if (std.sys.Signals.try_recv(signals) ?? .None).is_some() { break }
+                print_issues(issues)
+            }
+            scheduler.finish(stopped.is_some())
+            // The settings may have changed. If they cannot be read, the old ones do for now.
+            if (try load_project(o.suite)) is .Ok(new) {
+                if (try what_to_watch(new, o)) is .Ok(w) { scheduler.watched = w }
+                root.folders = folders_of(new)
+            }
+            say("\nWaiting for changes. Press Ctrl-C to stop.")
+            continue
+        }
+        let events: Vec<watch.Event> = []
+        try { let _ = watcher.next_batch(mut events, std.num.min(scheduler.wait(now) ?? IDLE_MS, IDLE_MS))? } catch {
+            std.sys.IoError { kind, .. } => if !std.sys.IoKind.is_interrupted(kind) { fail stop("haemo watch", "cannot watch files any more: ${io_message(kind)}") }
+        }
+        for e in events { note_event(mut scheduler, root, e) }
+        let lost: Vec<watch.Overflow> = []
+        if watcher.take_overflow(mut lost) > 0 { scheduler.lose_track(now_ms()) }
+    }
+    0
+}
+
+/// Does one run. It returns the errors if the run stopped before there were results.
+priv fn watched_run(o: TestOptions, scope: haemo.engine.Scope) -> Option<Vec<haemo.engine.Issue>> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let only: Option<Vec<str>> = if scope is .Features { paths } { .Some(paths.clone()) } else { .None }
+    if only is .Some(paths) { say("\nChanged: ${std.text.join(paths, ", ")}") }
+    provide { Interruptible } {
+        try {
+            let code = test_features(o, only)?
+            if code == 2 { .Some([]) } else { .None }
+        } catch { Stop { issues } => .Some(issues.clone()) }
+    }
+}
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1000000 }
+
+/// The nearest folder with a `workspace.blood`, because the steps may use its other packages. If there
+/// is none, it is the project's folder.
+priv fn watched_folder(p: Project) -> str needs { std.sys.Fs } fails { Stop } {
+    let here = if p.root.is_empty() { "." } else { p.root.clone() }
+    let full = resolve(here)?
+    let folder = full.clone()
+    loop {
+        if file_exists(std.path.join(folder, "workspace.blood"))? { return folder }
+        let up = std.path.parent(folder) ?? folder.clone()
+        if up == folder || up.is_empty() { return full }
+        folder = up
+    }
+}
+
+priv fn resolve(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.resolve(path)? } catch { std.sys.IoError { kind, .. } => fail stop(path, "cannot find this folder: ${io_message(kind)}") }
+}
+
+priv fn what_to_watch(p: Project, o: TestOptions) -> haemo.engine.Watched needs { std.sys.Env } fails { Stop } {
+    let ignored = [s.generated.clone() for s in p.suites]
+    for r in read_report_options(o.report)? { for path in read_path(p, r.path).paths { ignored.push(path.clone()) } }
+    haemo.engine.Watched { features: [s.features.clone() for s in p.suites], ignored }
+}
+
+/// The folders that have features or steps in them.
+priv fn folders_of(p: Project) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let generated = [s.generated.clone() for s in p.suites]
+    for s in p.suites {
+        let files = list_files(p, s.features, ".feature", generated) ?? []
+        for f in list_files(p, s.steps, ".blood", generated) ?? [] { files.push(f.clone()) }
+        for f in files {
+            let folder = std.path.parent(f) ?? ""
+            if !folder.is_empty() && !out.contains(folder) { out.push(folder) }
+        }
+    }
+    out
+}
+
+/// Tells the scheduler about a change.
+priv fn note_event(mut s: haemo.engine.Scheduler, root: Root, e: watch.Event) needs { std.sys.Clock, std.sys.Fs } {
+    let path = std.path.relative(root.project, own_spelling(root.folder, e.path))
+    if path.ends_with(".feature") || path.ends_with(".blood") || path.ends_with(".toml") {
+        s.change(path, .File, now_ms())
+        return
+    }
+    // When a folder is moved, that can be the only event for all the files in it.
+    let gone = root.folders.any({ f => f == path || f.starts_with("$path/") })
+    if (e.kind == .Delete && gone) || (e.kind != .Delete && has_sources(e.path)) { s.change(path, .Folder, now_ms()) }
+}
+
+/// The path of an event, starting with `folder` as we write it. On a file system that ignores case,
+/// the system may write it in another way.
+priv fn own_spelling(folder: str, path: str) -> str {
+    if path.len() > folder.len() && path.byte(folder.len()) == '/' && !path.starts_with(folder) { "$folder${path[folder.len()..]}" } else { path.clone() }
+}
+
+/// Whether `path` is a folder with features or Blood files.
+priv fn has_sources(path: str) -> bool needs { std.sys.Fs } {
+    let here = Project { root: "", package_name: "", suites: [] }
+    for ending in [".feature", ".blood"] { if !(list_files(here, path, ending, []) ?? []).is_empty() { return true } }
+    false
+}

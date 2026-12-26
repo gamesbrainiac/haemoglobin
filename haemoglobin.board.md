@@ -985,9 +985,11 @@ Log:
 - 2026-12-26T17:27:33Z opus-1: done
 
 ### P4E-101 Parse and check generators from example cells
-status: ready
+status: done
+agent: opus-1
 depends: P3R-601
 group: phase-4-extensions
+updated: 2026-12-26T17:41:03Z
 x-model: sonnet
 x-openspec: phase-4-extensions#1.1
 
@@ -995,10 +997,16 @@ Parse and check generators from example cells. Cover "Unknown generator", "Empty
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:38:21Z opus-1: claimed
+- 2026-12-26T17:41:03Z opus-1: done
+
 ### P4E-102 Add the drawing functions to the `haemo` runtime package
-status: ready
+status: done
+agent: opus-1
 depends: P3R-601
 group: phase-4-extensions
+updated: 2026-12-26T17:41:03Z
 x-model: sonnet
 x-openspec: phase-4-extensions#1.2
 
@@ -1006,10 +1014,16 @@ Add the drawing functions to the `haemo` runtime package. Cover "Range includes 
 
 verify: those tests pass, and a failing `int` shrinks towards the low end
 
+Log:
+- 2026-12-26T17:38:22Z opus-1: claimed
+- 2026-12-26T17:41:03Z opus-1: done
+
 ### P4E-103 Bind placeholders to whole parameters
-status: ready
+status: done
+agent: opus-1
 depends: P4E-101
 group: phase-4-extensions
+updated: 2026-12-26T17:41:04Z
 x-model: opus
 x-openspec: phase-4-extensions#1.3
 
@@ -1017,10 +1031,16 @@ Bind placeholders to whole parameters. Cover "Placeholder inside a parameter" an
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:41:04Z opus-1: claimed
+- 2026-12-26T17:41:04Z opus-1: done
+
 ### P4E-104 Generate property tests with drawn values and the `inputs` field, and replace…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-102, P4E-103
 group: phase-4-extensions
+updated: 2026-12-26T17:44:20Z
 x-model: opus
 x-openspec: phase-4-extensions#1.4
 
@@ -1028,10 +1048,17 @@ Generate property tests with drawn values and the `inputs` field, and replace th
 
 verify: golden files match and the output runs in the VM
 
+Log:
+- 2026-12-26T17:41:04Z opus-1: claimed
+- 2026-12-26T17:44:20Z opus-1: claimed
+- 2026-12-26T17:44:20Z opus-1: done
+
 ### P4E-105 Replay a failed property once and report the reduced inputs, with `--seeds`…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-104
 group: phase-4-extensions
+updated: 2026-12-26T17:44:20Z
 x-model: sonnet
 x-openspec: phase-4-extensions#1.5
 
@@ -1039,10 +1066,16 @@ Replay a failed property once and report the reduced inputs, with `--seeds` and 
 
 verify: those tests pass, with 41 reported for the limit of 40
 
+Log:
+- 2026-12-26T17:44:20Z opus-1: claimed
+- 2026-12-26T17:44:20Z opus-1: done
+
 ### P4E-201 Write the scheduler as a pure state machine: group changes, ignore our own…
-status: ready
+status: done
+agent: opus-1
 depends: P3R-601
 group: phase-4-extensions
+updated: 2026-12-26T17:46:15Z
 x-model: sonnet
 x-openspec: phase-4-extensions#2.1
 
@@ -1050,10 +1083,16 @@ Write the scheduler as a pure state machine: group changes, ignore our own files
 
 verify: those tests pass with a test clock
 
+Log:
+- 2026-12-26T17:44:20Z opus-1: claimed
+- 2026-12-26T17:46:15Z opus-1: done
+
 ### P4E-202 Add `haemo watch` with Blood's `watch` package, stopping the child process on…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-201
 group: phase-4-extensions
+updated: 2026-12-26T17:51:42Z
 x-model: opus
 x-openspec: phase-4-extensions#2.2
 
@@ -1061,10 +1100,16 @@ Add `haemo watch` with Blood's `watch` package, stopping the child process on Ct
 
 verify: those tests pass on a real temporary folder
 
+Log:
+- 2026-12-26T17:46:15Z opus-1: claimed
+- 2026-12-26T17:51:42Z opus-1: done
+
 ### P4E-301 Build the docs model from features and saved results
-status: ready
+status: done
+agent: opus-1
 depends: P3R-601
 group: phase-4-extensions
+updated: 2026-12-26T17:52:38Z
 x-model: sonnet
 x-openspec: phase-4-extensions#3.1
 
@@ -1072,10 +1117,16 @@ Build the docs model from features and saved results. Cover "Never run" and "Sce
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:51:43Z opus-1: claimed
+- 2026-12-26T17:52:38Z opus-1: done
+
 ### P4E-302 Render feature pages with escaping and built-in styles for light and dark
-status: ready
+status: done
+agent: opus-1
 depends: P4E-301
 group: phase-4-extensions
+updated: 2026-12-26T17:53:40Z
 x-model: sonnet
 x-openspec: phase-4-extensions#3.2
 
@@ -1083,10 +1134,16 @@ Render feature pages with escaping and built-in styles for light and dark. Cover
 
 verify: golden files match
 
+Log:
+- 2026-12-26T17:52:38Z opus-1: claimed
+- 2026-12-26T17:53:40Z opus-1: done
+
 ### P4E-303 Render the index with filters that need no server
-status: ready
+status: done
+agent: opus-1
 depends: P4E-301
 group: phase-4-extensions
+updated: 2026-12-26T17:53:40Z
 x-model: sonnet
 x-openspec: phase-4-extensions#3.3
 
@@ -1094,10 +1151,16 @@ Render the index with filters that need no server. Cover "Finding scenarios"
 
 verify: those tests pass, and the page reads well with scripts off
 
+Log:
+- 2026-12-26T17:53:40Z opus-1: claimed
+- 2026-12-26T17:53:40Z opus-1: done
+
 ### P4E-304 Add `haemo docs` with safe folder handling
-status: ready
+status: done
+agent: opus-1
 depends: P4E-302, P4E-303
 group: phase-4-extensions
+updated: 2026-12-26T18:00:11Z
 x-model: sonnet
 x-openspec: phase-4-extensions#3.4
 
@@ -1105,10 +1168,17 @@ Add `haemo docs` with safe folder handling. Cover the rest of "Static site"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:53:40Z opus-1: claimed
+- 2026-12-26T17:59:42Z opus-1: heartbeat
+- 2026-12-26T18:00:11Z opus-1: done
+
 ### P4E-305 Check the example site in a real browser: keyboard use, focus, contrast in…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-304
 group: phase-4-extensions
+updated: 2026-12-26T18:00:11Z
 x-model: sonnet
 x-openspec: phase-4-extensions#3.5
 
@@ -1116,10 +1186,16 @@ Check the example site in a real browser: keyboard use, focus, contrast in both 
 
 verify: the check finds no problems
 
+Log:
+- 2026-12-26T18:00:11Z opus-1: claimed
+- 2026-12-26T18:00:11Z opus-1: done
+
 ### P4E-401 Add a property scenario to `examples/cart`, and features of our own for…
-status: ready
+status: done
+agent: opus-1
 depends: P4E-105, P4E-202, P4E-305
 group: phase-4-extensions
+updated: 2026-12-26T18:01:06Z
 x-model: haiku
 x-openspec: phase-4-extensions#4.1
 
@@ -1127,16 +1203,26 @@ Add a property scenario to `examples/cart`, and features of our own for properti
 
 verify: `haemo test` passes in both places
 
+Log:
+- 2026-12-26T18:00:12Z opus-1: claimed
+- 2026-12-26T18:01:06Z opus-1: done
+
 ### P4E-501 Run the whole verification and fix gaps
-status: ready
+status: done
+agent: opus-1
 depends: P4E-401
 group: phase-4-extensions
+updated: 2026-12-26T18:10:32Z
 x-model: sonnet
 x-openspec: phase-4-extensions#5.1
 
 Run the whole verification and fix gaps
 
 verify: `scripts/verify` exits 0 with trace set to this change
+
+Log:
+- 2026-12-26T18:01:07Z opus-1: claimed
+- 2026-12-26T18:10:32Z opus-1: done
 
 ### P5R-101 Add the interface version to the runtime and generated code, and explain…
 status: ready

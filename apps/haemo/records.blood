@@ -46,15 +46,26 @@ priv fn write_reports(reports: Vec<ReportOption>, r: haemo.engine.Run) needs { s
 const SAVED_FOLDER: str = ".haemo"
 const SAVED: str = ".haemo/last-run.json"
 
+/// The results of the last runs. If they cannot be read, there are none, and a
+/// warning that ends with `then`: what happens to them.
+priv fn saved_results(p: Project, then: str) -> Vec<haemo.engine.FeatureResult> needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        if file_exists(p.path(SAVED))? { haemo.engine.read_saved(read_file(p, SAVED)?)? } else { [] }
+    } catch {
+        haemo.engine.Unreadable { why } => {
+            warn(SAVED, "cannot use the saved results, because $why; $then")
+            []
+        }
+        Stop { issues } => {
+            warn(SAVED, "${issues[0].message}; $then")
+            []
+        }
+    }
+}
+
 /// Updates the saved results. They are only a convenience, so a problem with them is a warning.
 priv fn save_results(p: Project, plans: Vec<haemo.engine.SuitePlan>, r: haemo.engine.Run, some_suites: bool) needs { std.sys.Fs, std.sys.Stdio } {
-    let old: Vec<haemo.engine.FeatureResult> = []
-    try {
-        if file_exists(p.path(SAVED))? { old = haemo.engine.read_saved(read_file(p, SAVED)?)? }
-    } catch {
-        haemo.engine.Unreadable { why } => warn(SAVED, "cannot use the saved results, because $why; they are replaced"),
-        Stop { issues } => warn(SAVED, "${issues[0].message}; it is replaced"),
-    }
+    let old = saved_results(p, "they are replaced")
     try {
         // Nobody wants to commit these.
         if !file_exists(p.path("$SAVED_FOLDER/.gitignore"))? { write_file(p, "$SAVED_FOLDER/.gitignore", "*\n")? }
