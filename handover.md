@@ -1,22 +1,16 @@
 # Handover
 
-Phase 3 (`phase-3-reporting`) is finished, but **not committed and not archived**. Next is phase 4,
-`phase-4-extensions`.
+Phase 3 (`phase-3-reporting`) is finished. Next is phase 4, `phase-4-extensions`.
 
 ## Where things stand
 
-- Phases 1 and 2 are committed on `main`, and archived in `openspec/changes/archive/`. Phase 3 is in the
-  working tree. There is no Git remote.
-- `./scripts/verify` passes, with trace set to phase 3.
+- Phases 1 to 3 are committed on `main`, and archived in `openspec/changes/archive/`. Their scenarios are
+  now in `openspec/specs/`. There is no Git remote.
+- `VERIFY_CHANGES="" ./scripts/verify`, which checks the main specs only, passes.
 - `haemo init`, `generate`, `check`, `steps` and `test` work.
 - Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
 
 ## Start here
-
-1. Commit phase 3, when the user agrees.
-2. Archive it: `openspec archive phase-3-reporting`. It writes a placeholder Purpose in each new spec
-   (`test-running`, `console-report`, `ci-reports`), which `scripts/verify` refuses. Write real ones.
-3. Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -28,6 +22,9 @@ boardy next --claim --group phase-4-extensions
 By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived.
 Its last step (`trace`) lists the scenarios still without a test, and fails until the phase is done.
 Every step before it must pass. A full run takes about 45 seconds.
+
+`openspec archive` writes a placeholder Purpose in each new spec, and `scripts/verify` refuses it. Write
+a real one after archiving a phase.
 
 ## What phase 4 builds on
 
