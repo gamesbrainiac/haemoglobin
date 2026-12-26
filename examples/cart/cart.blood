@@ -1,0 +1,70 @@
+/// A small shopping cart. Prices are in pence.
+namespace cart
+
+@derive(Eq, Show)
+pub struct Item {
+    pub name: str
+    pub price: u64
+    pub quantity: u64
+}
+
+@derive(Eq, Show)
+pub struct Cart {
+    pub items: Vec<Item>
+    /// The discount, in percent.
+    pub discount: u64
+}
+
+/// Why the cart refused a change.
+@derive(Eq)
+pub enum CartError {
+    NotInCart { name: str }
+    BadDiscount { percent: u64 }
+}
+
+impl std.Show for CartError {
+    fn show(x: CartError, mut s: str) {
+        match x {
+            .NotInCart { name } => s.push("there is no $name in the cart"),
+            .BadDiscount { percent } => s.push("a discount of $percent% is too much"),
+        }
+    }
+}
+
+pub fn Cart.new() -> Cart { Cart { items: [], discount: 0 } }
+
+/// Adds one item. A second one of the same name raises its quantity.
+pub fn Cart.add(mut c: Cart, name: str, price: u64) {
+    for i in mut c.items {
+        if i.name == name {
+            i.quantity += 1
+            return
+        }
+    }
+    c.items.push(Item { name: name.clone(), price, quantity: 1 })
+}
+
+/// Takes out every item called `name`.
+pub fn Cart.remove(mut c: Cart, name: str) fails { CartError } {
+    let left = [i.clone() for i in c.items if i.name != name]
+    if left.len() == c.items.len() { fail .NotInCart { name: name.clone() } }
+    c.items = left
+}
+
+pub fn Cart.set_discount(mut c: Cart, percent: u64) fails { CartError } {
+    if percent > 90 { fail .BadDiscount { percent } }
+    c.discount = percent
+}
+
+pub fn Cart.total(c: Cart) -> u64 {
+    let sum: u64 = 0
+    for i in c.items { sum += i.price * i.quantity }
+    sum - sum * c.discount / 100
+}
+
+/// One line for each item, then the total.
+pub fn Cart.receipt(c: Cart) -> str {
+    let lines = ["${i.quantity} x ${i.name}" for i in c.items]
+    lines.push("total ${c.total()}")
+    std.text.join(lines, "\n")
+}

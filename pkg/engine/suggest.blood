@@ -1,0 +1,166 @@
+/// Writes the function that a missing step needs.
+namespace haemo.engine
+
+/// A step that no function matches, and every place it is used.
+struct Missing {
+    step: haemo.gherkin.CaseStep
+    expression: str
+    /// The type of each parameter in `expression`.
+    types: Vec<str>
+    places: Vec<Place>
+    /// Whether it is only used in unfinished cases.
+    unfinished: bool
+}
+
+priv fn add_missing(mut all: Vec<Missing>, path: str, step: haemo.gherkin.CaseStep, unfinished: bool) {
+    let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
+    let guess = guess_expression(step.text)
+    for m in mut all {
+        if m.expression != guess.0 || argument_type(m.step) != argument_type(step) { continue }
+        if !m.places.contains(at) { m.places.push(at) }
+        m.unfinished = m.unfinished && unfinished
+        return
+    }
+    all.push(Missing { step: step.clone(), expression: guess.0.clone(), types: guess.1.clone(), places: [at], unfinished })
+}
+
+priv fn argument_type(step: haemo.gherkin.CaseStep) -> str {
+    match step.argument {
+        .None => "",
+        .Doc(_) => "str",
+        .Table(_) => TABLE,
+    }
+}
+
+/// `text` as an expression, with its quoted texts and numbers as parameters, and their types.
+priv fn guess_expression(text: str) -> (str, Vec<str>) {
+    let types: Vec<str> = []
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '"' || c == '\'' {
+            // An apostrophe inside a word does not start a text.
+            let opens = at == 0 || !is_word_char(text.byte(at - 1).to_u32())
+            let close = text.find_from(if c == '"' { "\"" } else { "'" }, at + 1) ?? 0
+            if opens && close > at {
+                out.push("{string}")
+                types.push("str")
+                at = close + 1
+                continue
+            }
+        }
+        if at == 0 || text.byte(at - 1) == ' ' {
+            let end = text.find_from(" ", at) ?? text.len()
+            let word = text[at..end].clone()
+            let number = number_type(word)
+            if !number.is_empty() {
+                out.push(if number == "i64" { "{int}" } else { "{float}" })
+                types.push(number)
+                at = end
+                continue
+            }
+        }
+        let d = std.text.decode_char(text, at)
+        if d.c == '(' || d.c == ')' || d.c == '{' || d.c == '}' || d.c == '/' || d.c == '\\' { out.push("\\") }
+        std.text.push_char(mut out, d.c)
+        at += d.len
+    }
+    (out, types)
+}
+
+/// `i64` or `f64` if `word` is a number, or else empty text.
+priv fn number_type(word: str) -> str {
+    let digits = if word.starts_with("-") { word[1..].clone() } else { word.clone() }
+    let points: u64 = 0
+    for i in 0..digits.len() {
+        if digits.byte(i) == '.' { points += 1 } else if digits.byte(i) < '0' || digits.byte(i) > '9' { return "" }
+    }
+    if digits.is_empty() || digits.ends_with(".") || digits.starts_with(".") || points > 1 { return "" }
+    if points == 1 { "f64" } else { "i64" }
+}
+
+/// The error, or warning, for a missing step.
+priv fn suggest(c: Catalogue, m: Missing) -> Issue {
+    let text = "no function matches \"${m.step.text}\""
+    if m.places.len() > 1 {
+        let others = [p.short() for p in m.places.slice(1, m.places.len())]
+        text.push("\nIt is also used at ${std.text.join(others, ", ")}.")
+    }
+    for d in c.steps {
+        if differs_by_a_word(m.expression, d.expression.source) {
+            text.push("\nIt is close to \"${d.expression.source}\", in ${where_is(d.function)}.")
+        }
+    }
+    text.push("\nTo add it, paste this into a step file:\n\n${suggested_function(c, m)}")
+    Issue { at: m.places[0].clone(), message: text, warning: m.unfinished }
+}
+
+/// A function that compiles, and fails until it is written.
+priv fn suggested_function(c: Catalogue, m: Missing) -> str {
+    let kind = match m.step.kind {
+        .Context => "given",
+        .Action => "when",
+        .Outcome => "then",
+        _ => "step",
+    }
+    let world = if c.world.is_empty() { "World" } else { c.world.clone() }
+    let params: Vec<str> = ["mut w: $world"]
+    for i in 0..m.types.len() {
+        let name = if m.types[i] == "str" { "text" } else { "number" }
+        params.push("$name${i + 1}: ${m.types[i]}")
+    }
+    let extra = argument_type(m.step)
+    if extra == "str" { params.push("doc: str") }
+    if extra == TABLE { params.push("table: $TABLE") }
+    let l = Lines.new()
+    l.add("/// @$kind ${m.expression}")
+    l.open("pub fn ${suggested_name(m.expression)}(${std.text.join(params, ", ")}) fails { haemo.Mismatch } {")
+    l.add("fail haemo.Mismatch { what: \"this step\", want: \"to be written\", got: \"nothing\" }")
+    l.close("}")
+    l.text
+}
+
+/// Words that cannot name a function.
+const RESERVED: str = "is in as if else for while loop match let fn pub priv mut move return break continue fail fails needs try catch provide defer errdefer struct enum trait impl service layer bundle namespace const type linear assert from requires ensures true false view extern test region recur shareable where"
+
+/// The words of the expression, as in `i_pay_with`.
+priv fn suggested_name(expression: str) -> str {
+    let out = ""
+    let inside = false
+    let gap = false
+    for c in expression.chars() {
+        if c == '{' { inside = true }
+        if !inside && is_word_char(c) && c != '_' {
+            if gap && !out.is_empty() { out.push("_") }
+            gap = false
+            std.text.push_char(mut out, if c >= 'A' && c <= 'Z' { std.text.Char(c + 32) } else { c })
+        } else if c != '\'' {
+            gap = true
+        }
+        if c == '}' { inside = false }
+    }
+    if out.is_empty() { return "new_step" }
+    if out.byte(0) <= '9' { return "step_$out" }
+    if among(out, RESERVED) { "${out}_step" } else { out }
+}
+
+/// Whether two expressions are the same but for one word that is changed, added or left out. A
+/// parameter is the same as any one word.
+priv fn differs_by_a_word(a: str, b: str) -> bool {
+    let long = a.split(" ")
+    let short = b.split(" ")
+    if long.len() < short.len() { std.mem.swap(mut long, mut short) }
+    if long.len() < 2 || long.len() > short.len() + 1 { return false }
+    let from: u64 = 0
+    while from < short.len() && same_word(long[from], short[from]) { from += 1 }
+    // What is left must be the same after the word that differs.
+    let skip: u64 = if long.len() == short.len() { 1 } else { 0 }
+    if from + skip > short.len() { return true }
+    for i in from + skip..short.len() {
+        if !same_word(long[i + 1 - skip], short[i]) { return false }
+    }
+    true
+}
+
+priv fn same_word(a: str, b: str) -> bool { a == b || (a.starts_with("{") && a.ends_with("}")) || (b.starts_with("{") && b.ends_with("}")) }

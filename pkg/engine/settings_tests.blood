@@ -1,0 +1,56 @@
+namespace haemo.engine
+
+priv fn message_of(text: str) -> str {
+    match try read_settings("haemo.toml", text) {
+        .Ok(_) => "no error",
+        .Err(e) => "$e",
+    }
+}
+
+test "[project-config] Defaults apply" {
+    let suites = read_settings("haemo.toml", "world = \"cart.steps.World\"\n")?
+    assert suites == [Suite {
+        name: "",
+        features: "features",
+        steps: "steps",
+        generated: "haemo_gen",
+        world: .Some("cart.steps.World"),
+        layers: [],
+    }]
+}
+
+const TWO: str = "[suites.api]\nworld = \"a.World\"\n[suites.ui]\nworld = \"b.World\"\nsteps = \"./ui//steps/\"\nlayers = [\"std.sys.MemFs\"]\n"
+
+test "[project-config] Several suites" {
+    let suites = read_settings("haemo.toml", TWO)?
+    assert suites.len() == 2
+    assert suites[1].steps == "ui/steps" && suites[1].features == "features/ui" && suites[1].layers == ["std.sys.MemFs"]
+    let api = choose_suites("haemo.toml", suites, .Some("api"))?
+    assert [s.world.clone() ?? "" for s in api] == ["a.World"]
+    assert choose_suites("haemo.toml", suites, .None)?.len() == 2
+    let .Err(e) = try choose_suites("haemo.toml", suites, .Some("db")) else { std.test.fail_msg("chosen"); return }
+    assert e.message == "there is no suite \"db\"; the suites are api, ui"
+}
+
+test "an unknown setting names the closest one" {
+    assert message_of("world = \"W\"\nfeature = \"specs\"\n") == "haemo.toml:2:1: error: there is no setting `feature`; did you mean `features`?"
+    assert message_of("[suites.a]\ncolour = 1\n") == "haemo.toml:2:1: error: there is no setting `colour`; the settings are features, steps, generated, world, layers"
+}
+
+test "suites that write to the same place are refused" {
+    let text = "[suites.api]\ngenerated = \"gen\"\n[suites.ui]\ngenerated = \"gen/ui\"\n"
+    let message = message_of(text)
+    assert message.contains("api and ui") && message.contains("gen/ui")
+    assert message_of(text.replace("gen/ui", "gen")).contains("both write to gen")
+    assert message_of(text.replace("gen/ui", "gen2")) == "no error"
+}
+
+test "settings of the wrong kind are errors" {
+    assert message_of("world = 3").contains("`world` must be text")
+    assert message_of("layers = \"x\"").contains("must be a list")
+    assert message_of("steps = \"../x\"").contains("inside the project")
+    assert message_of("generated = \".\"").contains("folder of its own")
+    assert message_of("world = \"W\"\n[suites.a]\n").contains("must move into")
+    assert message_of("[suites.a-b]\n").contains("may only hold letters")
+    assert message_of("world = ").starts_with("haemo.toml:1:")
+}

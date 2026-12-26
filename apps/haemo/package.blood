@@ -1,0 +1,10 @@
+Package {
+    name: "haemo.cli"
+    entry: "haemo.cli.main"
+    caps: [.Env, .Fs, .Stdio]
+    test_caps: [.Process]
+    deps: [
+        Dep { name: "haemo.engine", caps: [] }
+        Dep { name: "haemo.gherkin", caps: [] }
+    ]
+}

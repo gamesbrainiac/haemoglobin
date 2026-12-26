@@ -1,0 +1,56 @@
+/// The tags of a case, and the ones that mean something to us: `@skip`, `@wip`, `@timeout:<ms>` and
+/// `@property`.
+namespace haemo.engine
+
+@derive(Eq, Show)
+pub struct CaseTags {
+    /// The tags for Blood, which allows only `a-z`, `0-9`, `_` and `-`.
+    pub blood: Vec<str>
+    /// Why the test is skipped, if it is.
+    pub skip: Option<str>
+    pub timeout_ms: Option<u64>
+    /// Tagged `@wip`, so its steps may be missing.
+    pub unfinished: bool
+}
+
+/// Sorts the tags of `case`, reporting the ones that cannot be used.
+priv fn read_case_tags(path: str, case: haemo.gherkin.Case, mut issues: Vec<Issue>) -> CaseTags {
+    let at = Place { path: path.clone(), line: case.line, column: 0 }
+    let out = CaseTags { blood: [], skip: .None, timeout_ms: .None, unfinished: false }
+    for tag in case.tags {
+        if tag == "@skip" || tag == "@wip" {
+            if tag == "@wip" { out.unfinished = true }
+            if out.skip.is_none() { out.skip = .Some("tagged $tag") }
+        } else if tag == "@property" || tag.starts_with("@property:") {
+            report_once(mut issues, issue(at, "property scenarios (@property) are not supported yet"))
+        } else if tag == "@timeout" || tag.starts_with("@timeout:") {
+            let ms = if tag == "@timeout" { 0 } else { std.num.parse_u64(tag["@timeout:".len()..]) ?? 0 }
+            if ms == 0 {
+                report_once(mut issues, issue(at, "$tag needs a number of milliseconds, such as @timeout:500"))
+            } else {
+                // The last one is the closest to the scenario.
+                out.timeout_ms = .Some(ms)
+            }
+        } else {
+            let name = blood_tag(tag)
+            if !out.blood.contains(name) { out.blood.push(name) }
+        }
+    }
+    if case.empty { out.skip = .Some("no steps") }
+    out
+}
+
+/// `@Team:Payments` as `team-payments`.
+priv fn blood_tag(tag: str) -> str {
+    let out = ""
+    for c in tag[1..].chars() {
+        if c >= 'A' && c <= 'Z' {
+            std.text.push_char(mut out, std.text.Char(c + 32))
+        } else if is_word_char(c) || c == '-' {
+            std.text.push_char(mut out, c)
+        } else {
+            out.push("-")
+        }
+    }
+    out
+}

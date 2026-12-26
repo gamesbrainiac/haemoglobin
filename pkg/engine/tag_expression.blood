@@ -1,0 +1,120 @@
+/// Tag expressions, such as `@db and not (@slow or @wip)`. `not` binds tightest, then `and`.
+namespace haemo.engine
+
+@derive(Eq, Show)
+pub enum TagExpression {
+    /// Matches every case.
+    Always
+    Tag { name: str }
+    Not { inner: TagExpression }
+    And { left: TagExpression, right: TagExpression }
+    Or { left: TagExpression, right: TagExpression }
+}
+
+/// What is wrong with a tag expression. `at` is a code point offset from 0.
+@derive(Eq, Show)
+pub struct TagError {
+    pub at: u64
+    pub message: str
+}
+
+/// Whether a case with these tags, each with its `@`, matches.
+pub fn TagExpression.matches(e: TagExpression, tags: Vec<str>) -> bool {
+    match e {
+        .Always => true,
+        .Tag(name) => tags.contains(name),
+        .Not(inner) => !inner.matches(tags),
+        .And { left, right } => left.matches(tags) && right.matches(tags),
+        .Or { left, right } => left.matches(tags) || right.matches(tags),
+    }
+}
+
+struct TagWord {
+    text: str
+    at: u64
+}
+
+struct TagReader {
+    words: Vec<TagWord>
+    next: u64
+    /// Where the text ends, without the white space after it.
+    end: u64
+}
+
+/// Reads a tag expression. Empty text matches every case.
+pub fn parse_tags(source: str) -> TagExpression fails { TagError } {
+    let r = TagReader { words: [], next: 0, end: 0 }
+    let word = ""
+    let at: u64 = 0
+    for c in source.chars() {
+        let space = c == ' ' || c == '\t'
+        let bracket = c == '(' || c == ')'
+        if (space || bracket) && !word.is_empty() {
+            r.words.push(TagWord { at: at - count_chars(word), text: std.mem.take(mut word) })
+        }
+        if bracket {
+            r.words.push(TagWord { text: if c == '(' { "(" } else { ")" }, at })
+        } else if !space {
+            std.text.push_char(mut word, c)
+        }
+        at += 1
+        if !space { r.end = at }
+    }
+    if !word.is_empty() { r.words.push(TagWord { at: at - count_chars(word), text: word }) }
+    if r.words.is_empty() { return .Always }
+    let out = read_or(mut r)?
+    if r.next < r.words.len() {
+        let w = r.words[r.next].clone()
+        fail TagError { at: w.at, message: if w.text == ")" { "this ) has no matching (" } else { "expected `and` or `or`, got ${w.text}" } }
+    }
+    out
+}
+
+priv fn count_chars(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+priv fn TagReader.take(mut r: TagReader, word: str) -> bool {
+    if r.next >= r.words.len() || r.words[r.next].text != word { return false }
+    r.next += 1
+    true
+}
+
+priv fn read_or(mut r: TagReader) -> TagExpression fails { TagError } {
+    let left = read_and(mut r)?
+    while r.take("or") {
+        let right = read_and(mut r)?
+        left = .Or { left: left, right: right }
+    }
+    left
+}
+
+priv fn read_and(mut r: TagReader) -> TagExpression fails { TagError } {
+    let left = read_not(mut r)?
+    while r.take("and") {
+        let right = read_not(mut r)?
+        left = .And { left: left, right: right }
+    }
+    left
+}
+
+priv fn read_not(mut r: TagReader) -> TagExpression fails { TagError } {
+    if r.take("not") {
+        let inner = read_not(mut r)?
+        return .Not(inner)
+    }
+    if r.next >= r.words.len() { fail TagError { at: r.end, message: "expected a tag, `not` or ( at the end of the tag expression" } }
+    let w = r.words[r.next].clone()
+    r.next += 1
+    if w.text == "(" {
+        let inner = read_or(mut r)?
+        if !r.take(")") { fail TagError { at: w.at, message: "this ( is never closed" } }
+        return inner
+    }
+    if !w.text.starts_with("@") || w.text.len() < 2 {
+        fail TagError { at: w.at, message: "expected a tag such as @slow, got ${w.text}" }
+    }
+    .Tag(w.text)
+}

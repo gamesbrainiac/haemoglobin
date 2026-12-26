@@ -1,0 +1,22 @@
+/// `@after` hooks. They run in a `defer`, which cannot catch an error, so each one that can fail gets
+/// a wrapper that every case in the file shares.
+namespace haemo.engine
+
+/// The `@after` hooks that need a wrapper in this feature.
+priv fn used_after_hooks(f: BoundFeature) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for b in f.cases {
+        if !is_complete(b) || b.case.empty { continue }
+        for i in b.after { if !out.contains(i) { out.push(i) } }
+    }
+    out.sort()
+    out
+}
+
+priv fn write_after_wrapper(mut l: Lines, c: Catalogue, hook: Function, number: u64) {
+    if hook.fails.is_empty() { return }
+    l.add("")
+    l.open("priv fn after_$number(mut w: ${c.world}) ${needs_clause([hook.clone()])}fails { haemo.StepFailure } {")
+    write_hook_call(mut l, hook, "After")
+    l.close("}")
+}

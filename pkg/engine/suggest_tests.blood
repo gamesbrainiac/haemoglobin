@@ -1,0 +1,61 @@
+namespace haemo.engine
+
+test "[step-binding] Suggested function" {
+    let b = bind_text("", "    When I pay 20 with \"Visa\"\n")
+    assert errors_of(b) == ["a.feature:3:5: error: no function matches \"I pay 20 with \"Visa\"\"\nTo add it, paste this into a step file:\n\n/// @when I pay {int} with {string}\npub fn i_pay_with(mut w: cart.World, number1: i64, text2: str) fails { haemo.Mismatch } {\n    fail haemo.Mismatch { what: \"this step\", want: \"to be written\", got: \"nothing\" }\n}\n"]
+}
+
+test "[step-binding] Suggestion for a table" {
+    let b = bind_text("", "    Given these items\n      | a |\n")
+    assert b.issues[0].message.contains("pub fn these_items(mut w: cart.World, table: haemo.Table)")
+    let doc = bind_text("", "    Given this note\n      \"\"\"\n      \"\"\"\n")
+    assert doc.issues[0].message.contains("(mut w: cart.World, doc: str)")
+}
+
+test "[step-binding] Same missing step used twice" {
+    let b = bind_feature("", "Feature: f\n  Scenario: a\n    When I pay 20\n  Scenario: b\n    When I pay 30\n")
+    assert b.issues.len() == 1
+    assert b.issues[0].at.line == 3 && b.issues[0].message.contains("It is also used at a.feature:5.")
+}
+
+test "[step-binding] Near miss" {
+    let b = bind_text("/// @when I paid {int}\npub fn pay(mut w: World, n: u64) {}\n", "    When I pay 20\n")
+    assert b.issues[0].message.contains("It is close to \"I paid {int}\", in cart.pay (steps/cart.blood:5).")
+}
+
+test "[step-binding] Unfinished scenario" {
+    let feature = "Feature: f\n  @wip\n  Scenario: a\n    When I pay 20\n"
+    let b = bind_feature("", feature)
+    assert b.issues.len() == 1 && b.issues[0].warning && !has_errors(b.issues)
+    let plan = plan_suite(cart_suite(), "shop", [SourceFile { path: "features/a.feature", text: feature.clone() }], [SourceFile { path: "steps/cart.blood", text: WORLD }])
+    assert plan.files[0].text.ends_with("\n@skip(\"tagged @wip\")\ntest \"f > a\" { std.test.fail_msg(\"tagged @wip\") }\n")
+    // The same step in a finished scenario is an error again.
+    assert has_errors(bind_feature("", "$feature  Scenario: b\n    When I pay 20\n").issues)
+}
+
+test "expressions are guessed from the text" {
+    assert guess_expression("it's 'a b' and -1.5 or 3.").0 == "it's {string} and {float} or 3."
+    assert guess_expression("a (b) and/or {c}").0 == r"a \(b\) and\/or \{c\}"
+    assert guess_expression("20 é").0 == "{int} é"
+}
+
+test "a guessed expression matches its step" {
+    for text in ["it's 'a b' and -1.5", "a (b) and/or {c} \\ d", "20 é", "say \"x \\ y\""] {
+        assert compile(guess_expression(text).0, Types.new())?.match_text(text).is_some()
+    }
+}
+
+test "suggested names can be used" {
+    assert suggested_name("{int} {string}") == "new_step"
+    assert suggested_name("{int} is") == "is_step"
+    assert suggested_name("3rd item's price") == "step_3rd_items_price"
+}
+
+test "expressions that differ by one word" {
+    assert differs_by_a_word("I pay {int}", "I pay {int} now")
+    assert differs_by_a_word("I now pay {int}", "I pay {int}")
+    assert differs_by_a_word("I pay red", "I pay {colour}")
+    assert !differs_by_a_word("I pay", "you buy")
+    assert !differs_by_a_word("I pay {int} now", "I pay")
+    assert !differs_by_a_word("a", "b")
+}

@@ -1,0 +1,59 @@
+/// The files that `haemo init` creates.
+namespace haemo.cli
+
+/// The files for the package called `name`. The settings come last, because they mark the project as
+/// set up.
+priv fn templates(name: str) -> Vec<haemo.engine.SourceFile> {
+    [
+        haemo.engine.SourceFile { path: "features/greeting.feature", text: FEATURE },
+        haemo.engine.SourceFile { path: "steps/greeting.blood", text: STEPS.replace("PACKAGE", name) },
+        haemo.engine.SourceFile { path: SETTINGS, text: SETTINGS_TEXT.replace("PACKAGE", name) },
+    ]
+}
+
+const FEATURE: str = """
+    Feature: Greeting
+
+      Scenario: Greeting someone by name
+        Given a visitor called "Ada"
+        When the visitor is greeted
+        Then the greeting is "Hello, Ada!"
+
+    """
+
+const STEPS: str = """
+    /// The World and the steps of the sample feature. Replace them with your own.
+    namespace PACKAGE.steps
+
+    /// What a scenario remembers between its steps. Each scenario gets a new one.
+    pub struct World {
+        pub visitor: str
+        pub greeting: str
+    }
+
+    pub fn World.new() -> World { World { visitor: "", greeting: "" } }
+
+    /// @given a visitor called {string}
+    pub fn visitor(mut w: World, name: str) { w.visitor = name.clone() }
+
+    /// @when the visitor is greeted
+    pub fn greet(mut w: World) { w.greeting = "Hello, $${w.visitor}!" }
+
+    /// @then the greeting is {string}
+    pub fn greeting_is(mut w: World, want: str) fails { haemo.Mismatch } { haemo.equal("greeting", w.greeting, want)? }
+
+    """
+
+const SETTINGS_TEXT: str = """
+    # The type that holds what a scenario remembers between its steps.
+    world = "PACKAGE.steps.World"
+
+    # Layers for the services that steps need, such as "std.sys.MemFs".
+    layers = []
+
+    # Where things are. These are the defaults.
+    # features = "features"
+    # steps = "steps"
+    # generated = "haemo_gen"
+
+    """

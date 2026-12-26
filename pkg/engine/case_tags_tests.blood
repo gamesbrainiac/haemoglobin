@@ -1,0 +1,23 @@
+namespace haemo.engine
+
+/// The tags and issues of a case with these tags on line 2.
+priv fn tags_of_case(tags: str) -> (CaseTags, Vec<str>) {
+    let b = bind_feature("/// @given x\npub fn x(mut w: World) {}\n", "Feature: f\n  $tags\n  Scenario: a\n    Given x\n")
+    (b.features[0].cases[0].tags.clone(), errors_of(b))
+}
+
+test "tags are spelled the way Blood allows" {
+    let found = tags_of_case("@Team:Payments @slow_2 @é @JIRA-12 @team-payments")
+    assert found.1.is_empty()
+    assert found.0.blood == ["team-payments", "slow_2", "-", "jira-12"]
+}
+
+test "[test-generation] Property tag before support exists" {
+    assert tags_of_case("@property").1 == ["a.feature:3: error: property scenarios (@property) are not supported yet"]
+}
+
+test "a timeout needs a number" {
+    assert tags_of_case("@timeout:250").0.timeout_ms == .Some(250)
+    assert tags_of_case("@timeout:soon").1[0].contains("needs a number of milliseconds")
+    assert tags_of_case("@timeout").1.len() == 1
+}

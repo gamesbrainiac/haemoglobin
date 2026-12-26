@@ -1,61 +1,81 @@
 # Handover
 
-Phase 1 (`phase-1-foundation`) is finished. Next is phase 2, `phase-2-generation`.
+Phase 2 (`phase-2-generation`) is implemented. Next is phase 3, `phase-3-reporting`.
 
 ## Where things stand
 
-- Phase 1 is committed on `main`, and archived in `openspec/changes/archive/`. Its scenarios are now
-  in `openspec/specs/`. There is no Git remote.
-- `VERIFY_CHANGES="" ./scripts/verify`, which checks the main specs only, passes.
-- Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
+- `./scripts/verify` passes with trace set to phase 2, so every scenario of the phase has a test.
+- **Phase 2 is not committed or archived.** Phase 3 modifies nothing from it, but phase 4 needs its
+  specs in `openspec/specs/`.
+- `haemo init`, `generate`, `check` and `steps` work. There is no `haemo test` yet.
+- Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile. There is no Git remote.
 
 ## Start here
+
+1. Review and commit phase 2, then archive it with `openspec archive phase-2-generation`. That writes
+   a placeholder Purpose in each new spec, and `scripts/verify` refuses it, so write a real one.
+2. Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 export BOARDY_FILE="$PWD/haemoglobin.board.md" BOARDY_AGENT=<your id>
 VERIFY_CHANGES="" ./scripts/verify
-boardy next --claim --group phase-2-generation
+boardy next --claim --group phase-3-reporting
 ```
 
-1. By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not
-   archived, which is now phase 2. Its last step (`trace`) fails and lists the scenarios still
-   without a test until the phase is finished. Every step before it must pass.
-2. `openspec archive` writes a placeholder Purpose in each new spec, and `scripts/verify` refuses it.
-   Write a real one after archiving a phase.
+By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived.
+Its last step (`trace`) lists the scenarios still without a test, and fails until the phase is done.
+Every step before it must pass. A full run takes about 35 seconds.
 
-## What phase 2 builds on
+## What phase 3 builds on
 
 | Need | Use |
 |---|---|
-| Parse a feature | `haemo.gherkin.parse(text)`, which fails with `Invalid { errors }` holding every error |
-| Runnable cases | `haemo.gherkin.expand(document)`. Each step has `text` (filled in) and `original` |
-| Match steps | `haemo.engine.compile(source, types)`, then `e.match_text(text)` |
-| Custom types | `Types.new()`, then `types.add(name, patterns)` |
-| Runtime | `haemo.StepFailure { at, detail }`, `haemo.Mismatch`, `haemo.Table.new(rows)` |
+| Find and read a project | `load_project(suite)` in `apps/haemo/project.blood` |
+| Every case with its steps, tags and hooks | `plan(project, suite)`, which returns `haemo.engine.Plan` |
+| Write or compare files | `find_changes(project)` in `apps/haemo/outputs.blood`. `--locked` is what `check` does |
+| Stop with exit code 2 | `fail stop(path, message)`, or `Stop { issues }` |
+| Select by tag expression | `haemo.engine.parse_tags(text)`, then `e.matches(case.tags)` |
+| Real failures to record | `testdata/projects/outcomes`, which fails in every way except a trap and a bare `assert` |
 
-- `Captured.value` is text. `{string}` has lost its quotes and escapes. `from` and `to` are byte
-  offsets, while the positions in errors count code points.
-- `Mismatch` has a fourth field, `diff`, which the design does not list. It is empty for single-line
-  values, and `"$e"` includes it.
-- Backgrounds are left out of a case with no steps of its own (`empty: true`), as in Cucumber.
+- **Joining results:** Blood names a test `<PlannedFile.namespace_name>.<PlannedCase.title>`.
+- **The failure line** is `haemo:v1:` and then JSON, on its own line in `observation.detail`:
+  `{"case":"f.feature:6","at":"f.feature:8","phase":"step","step":2,"name":"","detail":"..."}`.
+  `phase` is `world`, `before`, `step` or `after`. `step` counts from 0, background steps included, and
+  is `null` for hooks. `name` is the hook's or World's function, and is empty for steps. `case` has the
+  line of the example row, or of the scenario. It is written by `StepFailure.report` in `pkg/haemo`.
+- A timed out test has `stop: "Timeout"` and no failure line.
+- `haemo.cli` has only `.Env`, `.Fs` and `.Stdio`. Running `blood test` needs `.Process` in `caps`.
 
 ## Choices to know about
 
-- **Four Gherkin fixtures disagree with Cucumber because our spec asks for something else**: one
-  argument for each step, unknown placeholders as errors (two fixtures), and where an unclosed doc
-  string is reported. `testdata/gherkin/UNSUPPORTED.md` gives the reasons.
-- **Invalid fixtures are compared by the number and place of errors**, not by their wording.
-- **Unknown placeholders in doc strings are not reported**, because XML and HTML look the same.
-- **`{byte}`, `{short}`, `{long}`, `{double}`, `{bigdecimal}` and `{biginteger}` are left out.** The
-  spec names five built-in types, so seven expression fixtures are listed as unsupported.
-- **Custom patterns cannot use lookahead or backreferences.** `Types.add` refuses them.
-- `scripts/verify-test` tests `scripts/verify`. It prints its scenario titles for `trace`, because
-  shell tests do not appear in `blood test --list`.
-- The code that reads `UNSUPPORTED.md` is in both conformance tests, because the packages do not
-  share test code.
+- **Blood tags allow only `a-z 0-9 _ -`.** `@Team:Payments` becomes `team-payments`. Select by the
+  plan's `case.tags`, which are as written, rather than with `blood test --tag`.
+- **The World** is named by `world` in the settings. Without it, the type marked `/// @world` is used.
+- **Several suites** are `[suites.<name>]` tables. Their folders default to `features/<name>`,
+  `steps/<name>` and `haemo_gen/<name>`, and their namespace is `<package>.haemo_gen.<name>`.
+- **A case that is `@wip` with missing steps, or has no steps,** gets a skipped test without its steps.
+  Other skipped cases keep theirs, so the compiler still checks them.
+- **A step whose parameter has a parser** can also fail with the parser's errors. One error type besides
+  `haemo.Mismatch` is shown in full. With two or more, only their names are shown.
+- **The scanner takes a dotted name as absolute and a bare one as local**, as Blood does. It knows the
+  common prelude names (`is_built_in` in `scan.blood`). A prelude type missing from that list would get
+  the wrong namespace.
+- **`haemo init` keeps sample files that exist**, but refuses if there is a `haemo.toml`. It does not
+  edit `package.blood`: the user adds the `haemo` dependency, which has no published source yet.
+- **The expected file in `testdata/projects/outcomes` was generated and then reviewed**, not written by
+  hand as task 3.2 says. `UPDATE_EXPECTED=1 ./scripts/e2e-test` replaces it.
+- **`StepFailure` has more fields than the design shows**: `phase`, `step` and `name`.
+
+## Tests
+
+- `scripts/e2e-test` builds `haemo` and uses it on projects in a temporary workspace. Like
+  `scripts/verify-test`, it prints its scenario titles for `trace`. It needs Node.js to read JSON.
+- `apps/haemo/command_tests.blood` runs whole commands on an in-memory file system.
+- `apps/haemo/scanner_tests.blood` compares the scanner with `blood show` on `examples/cart`.
+- `scripts/verify` prints a warning for `examples/cart`. It is meant to: one scenario there is `@wip`.
 
 ## Not checked
 
 - Linux and Windows. Everything ran on macOS arm64.
-- The open questions at the end of `docs/blood-findings.md`. Phase 2 task 1.1 covers several.
+- The open questions at the end of `docs/blood-findings.md`.

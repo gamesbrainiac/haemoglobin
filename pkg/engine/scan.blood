@@ -1,0 +1,417 @@
+/// Finds annotated functions in Blood source, without the compiler.
+///
+/// The compiler refuses to describe a project in which any file is broken, and a stale generated
+/// file is broken. So this reads just enough of the language: doc comments, `namespace` lines and
+/// the signatures of top-level functions.
+namespace haemo.engine
+
+@derive(Copy, Eq, Show)
+pub enum AnnotationKind { Given, When, Then, Step, Before, After, Param, World }
+
+/// A doc comment line such as `/// @when I add {string}`.
+@derive(Eq, Show)
+pub struct Annotation {
+    pub kind: AnnotationKind
+    /// What follows the annotation's name.
+    pub text: str
+    /// Where `text` starts.
+    pub at: Place
+}
+
+@derive(Copy, Eq, Show)
+pub enum Passing { Borrowed, Mutable, Moved }
+
+@derive(Eq, Show)
+pub struct Param {
+    pub name: str
+    pub passing: Passing
+    /// The type with its full name.
+    pub type_name: str
+}
+
+/// A top-level function. Type and service names are full names.
+@derive(Eq, Show)
+pub struct Function {
+    pub name: str
+    pub at: Place
+    pub private: bool
+    pub generic: bool
+    pub annotations: Vec<Annotation>
+    pub params: Vec<Param>
+    /// Empty when it returns nothing.
+    pub returns: str
+    pub needs: Vec<str>
+    pub fails: Vec<str>
+    /// The signature as written, on one line.
+    pub signature: str
+}
+
+/// What the files of one steps folder declare, in file order.
+pub struct Scanned {
+    pub functions: Vec<Function>
+    /// The full names of the types marked `@world`, and where.
+    pub worlds: Vec<Annotated>
+    pub issues: Vec<Issue>
+}
+
+@derive(Eq, Show)
+pub struct Annotated {
+    pub name: str
+    pub at: Place
+}
+
+/// A source file's path and contents.
+@derive(Eq, Show)
+pub struct SourceFile {
+    pub path: str
+    pub text: str
+}
+
+/// Scans the files in the order given.
+pub fn scan(files: Vec<SourceFile>) -> Scanned {
+    let out = Scanned { functions: [], worlds: [], issues: [] }
+    for f in files {
+        try { scan_file(f, mut out)? } catch { e => out.issues.push(e) }
+    }
+    out
+}
+
+struct Scanner {
+    path: str
+    tokens: Vec<SourceToken>
+    at: u64
+    space: str
+}
+
+priv fn Scanner.now(s: Scanner) -> SourceToken { s.tokens[s.at].clone() }
+
+priv fn Scanner.is_at(s: Scanner, text: str) -> bool {
+    let t = s.tokens[s.at].clone()
+    (t.kind == .Word || t.kind == .Mark) && t.text == text
+}
+
+/// Moves on, but never past `End`.
+priv fn Scanner.next(mut s: Scanner) { if s.at + 1 < s.tokens.len() { s.at += 1 } }
+
+priv fn Scanner.ended(s: Scanner) -> bool { s.tokens[s.at].kind == .End }
+
+priv fn Scanner.place(s: Scanner) -> Place {
+    let t = s.now()
+    Place { path: s.path.clone(), line: t.line, column: t.column }
+}
+
+priv fn scan_file(file: SourceFile, mut out: Scanned) fails { Issue } {
+    let s = Scanner { path: file.path.clone(), tokens: source_tokens(file.path, file.text)?, at: 0, space: "" }
+    let notes: Vec<Annotation> = []
+    while !s.ended() {
+        let t = s.now()
+        if t.kind == .Doc {
+            if annotation(s, t) is .Some(a) { notes.push(a.clone()) }
+            s.next()
+        } else if s.is_at("@") {
+            skip_attribute(mut s)?
+        } else if s.is_at("pub") || s.is_at("priv") || s.is_at("linear") || s.is_at("shareable") || s.is_at("extern") {
+            // Read again by the item they belong to.
+            s.next()
+        } else if s.is_at("fn") {
+            read_function(mut s, std.mem.take(mut notes), mut out)?
+        } else if s.is_at("struct") || s.is_at("enum") {
+            s.next()
+            let at = s.place()
+            let name = full_name(s.space, read_name(mut s))
+            for a in std.mem.take(mut notes) {
+                if a.kind == .World {
+                    out.worlds.push(Annotated { name: name.clone(), at: at.clone() })
+                } else {
+                    out.issues.push(misplaced(a))
+                }
+            }
+            skip_item(mut s, mut out)?
+        } else {
+            for a in std.mem.take(mut notes) { out.issues.push(misplaced(a)) }
+            if s.is_at("namespace") {
+                s.next()
+                s.space = read_name(mut s)
+            } else if s.is_at("{") {
+                skip_braces(mut s, mut out)?
+            } else {
+                s.next()
+            }
+        }
+    }
+    for a in notes { out.issues.push(misplaced(a)) }
+}
+
+priv fn misplaced(a: Annotation) -> Issue {
+    let place = if a.kind == .World { "@world belongs directly above a struct or an enum" } else { "this annotation belongs directly above a top-level function" }
+    issue(a.at, place)
+}
+
+/// The annotation on a doc comment line, if it has one.
+priv fn annotation(s: Scanner, t: SourceToken) -> Option<Annotation> {
+    let body = t.text.trim().clone()
+    if !body.starts_with("@") { return .None }
+    let word = ""
+    for c in body[1..].chars() {
+        if !is_word_char(c) { break }
+        std.text.push_char(mut word, c)
+    }
+    let kind: AnnotationKind = match word {
+        "given" => .Given,
+        "when" => .When,
+        "then" => .Then,
+        "step" => .Step,
+        "before" => .Before,
+        "after" => .After,
+        "param" => .Param,
+        "world" => .World,
+        _ => { return .None }
+    }
+    let rest = body[1 + word.len()..].clone()
+    // `@given:` and the like are prose.
+    if !rest.is_empty() && !rest.starts_with(" ") && !rest.starts_with("\t") { return .None }
+    let text = rest.trim().clone()
+    let before = t.text.len() - t.text.trim_start().len() + 1 + word.len() + rest.len() - rest.trim_start().len()
+    .Some(Annotation { kind, text, at: Place { path: s.path.clone(), line: t.line, column: t.column + 3 + before } })
+}
+
+/// Reads a dotted name.
+priv fn read_name(mut s: Scanner) -> str {
+    let out = ""
+    while s.now().kind == .Word {
+        out.push(s.now().text)
+        s.next()
+        if !s.is_at(".") { break }
+        out.push(".")
+        s.next()
+    }
+    out
+}
+
+/// The names that every namespace knows, which stay as they are.
+priv fn is_built_in(name: str) -> bool {
+    let known = "u8 u16 u32 u64 i8 i16 i32 i64 f32 f64 bool str view mut move fn from fails Vec Option Result Map Set Box Self"
+    among(name, known)
+}
+
+/// Whether `word` is one of `words`, which are separated by spaces.
+priv fn among(word: str, words: str) -> bool { words.split(" ").contains(word) }
+
+/// The full name of a type or service that `space` calls `name`. A dotted name is already full.
+priv fn full_name(space: str, name: str) -> str {
+    if name.contains(".") || space.is_empty() || is_built_in(name) { return name.clone() }
+    "$space.$name"
+}
+
+/// The full name of a function. `World.new` is a method, so it is in its type's namespace.
+priv fn function_name(space: str, name: str) -> str {
+    let method = !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z'
+    if (name.contains(".") && !method) || space.is_empty() { return name.clone() }
+    "$space.$name"
+}
+
+/// Skips an attribute, from its `@` to the end of its arguments.
+priv fn skip_attribute(mut s: Scanner) fails { Issue } {
+    s.next()
+    let _ = read_name(mut s)
+    if s.is_at("(") { skip_group(mut s)? }
+}
+
+/// Skips from an opening bracket to the one that closes it.
+priv fn skip_group(mut s: Scanner) fails { Issue } {
+    let start = s.place()
+    let depth: u64 = 0
+    loop {
+        if s.ended() { fail issue(start, "this bracket is never closed") }
+        if s.is_at("(") || s.is_at("[") || s.is_at("{") { depth += 1 }
+        if s.is_at(")") || s.is_at("]") || s.is_at("}") { depth -= 1 }
+        s.next()
+        if depth == 0 { return }
+    }
+}
+
+/// Skips a `{...}`. An annotation in it can never apply, so it is reported.
+priv fn skip_braces(mut s: Scanner, mut out: Scanned) fails { Issue } {
+    let from = s.at
+    skip_group(mut s)?
+    for i in from..s.at {
+        if s.tokens[i].kind != .Doc { continue }
+        if annotation(s, s.tokens[i]) is .Some(a) { out.issues.push(misplaced(a)) }
+    }
+}
+
+/// Skips the rest of a struct or enum.
+priv fn skip_item(mut s: Scanner, mut out: Scanned) fails { Issue } {
+    if s.is_at("<") { skip_angles(mut s) }
+    if s.is_at("{") { skip_braces(mut s, mut out)? }
+}
+
+priv fn skip_angles(mut s: Scanner) {
+    let depth: u64 = 0
+    while !s.ended() {
+        if s.is_at("<") { depth += 1 }
+        if s.is_at(">") { depth -= 1 }
+        s.next()
+        if depth == 0 { return }
+    }
+}
+
+priv fn read_function(mut s: Scanner, notes: Vec<Annotation>, mut out: Scanned) fails { Issue } {
+    // `fn` may follow `pub` or `priv`, possibly with a word such as `extern` between them.
+    let first = s.at
+    while first > 0 && s.tokens[first - 1].kind == .Word && among(s.tokens[first - 1].text, "pub priv extern") { first -= 1 }
+    let private = s.tokens[first].text == "priv"
+    s.next()
+    let at = s.place()
+    let name = read_name(mut s)
+    let f = Function {
+        name: function_name(s.space, name),
+        at: at.clone(),
+        private,
+        generic: false,
+        annotations: [],
+        params: [],
+        returns: "",
+        needs: [],
+        fails: [],
+        signature: "",
+    }
+    for a in notes { if a.kind == .World { out.issues.push(misplaced(a)) } else { f.annotations.push(a.clone()) } }
+    if s.is_at("<") {
+        f.generic = true
+        skip_angles(mut s)
+    }
+    if name.is_empty() || !s.is_at("(") {
+        if f.annotations.is_empty() { return }
+        fail issue(at, "cannot read this function's signature: expected a name and its parameters")
+    }
+    read_params(mut s, mut f)?
+    if s.is_at("->") {
+        s.next()
+        f.returns = read_type(mut s, ["needs", "fails", "from", "requires", "ensures", "{"])?
+    }
+    let end = s.at
+    loop {
+        if s.is_at("needs") {
+            s.next()
+            f.needs = read_names(mut s)?
+        } else if s.is_at("fails") {
+            s.next()
+            f.fails = read_names(mut s)?
+        } else if s.is_at("from") {
+            s.next()
+            if s.is_at("{") { skip_group(mut s)? } else { s.next() }
+        } else if s.is_at("requires") || s.is_at("ensures") {
+            // A condition runs up to the next clause or the body.
+            s.next()
+            if s.is_at("{") { skip_group(mut s)? }
+            while !s.ended() && !s.is_at("{") && !s.is_at("needs") && !s.is_at("fails") && !s.is_at("ensures") {
+                if s.is_at("(") || s.is_at("[") { skip_group(mut s)? } else { s.next() }
+            }
+        } else {
+            break
+        }
+        end = s.at
+    }
+    f.signature = join_tokens([s.tokens[i].clone() for i in first..end])
+    if s.is_at("{") {
+        skip_braces(mut s, mut out)?
+    } else if !f.annotations.is_empty() {
+        fail issue(s.place(), "cannot read the signature of $name: expected `needs`, `fails` or the function's body")
+    }
+    if !f.annotations.is_empty() && s.space.is_empty() {
+        fail issue(at, "$name needs a `namespace` line above it, so that generated code can call it")
+    }
+    out.functions.push(f)
+}
+
+priv fn read_params(mut s: Scanner, mut f: Function) fails { Issue } {
+    let open = s.place()
+    s.next()
+    while !s.is_at(")") {
+        if s.ended() { fail issue(open, "the parameters are never closed") }
+        while s.now().kind == .Doc { s.next() }
+        if s.is_at("@") { skip_attribute(mut s)? }
+        let passing: Passing = .Borrowed
+        if s.is_at("mut") || s.is_at("move") {
+            passing = if s.is_at("mut") { .Mutable } else { .Moved }
+            s.next()
+        }
+        let at = s.place()
+        let name = read_name(mut s)
+        if name.is_empty() || !s.is_at(":") { fail issue(at, "cannot read this parameter: expected `name: Type`") }
+        s.next()
+        let type_name = read_type(mut s, [",", ")", "="])?
+        f.params.push(Param { name, passing, type_name })
+        while !s.ended() && !s.is_at(",") && !s.is_at(")") {
+            if s.is_at("(") || s.is_at("[") || s.is_at("{") { skip_group(mut s)? } else { s.next() }
+        }
+        if s.is_at(",") { s.next() }
+        while s.now().kind == .Doc { s.next() }
+    }
+    s.next()
+}
+
+/// Reads a type up to one of `stops` outside of any brackets, with every name in full.
+priv fn read_type(mut s: Scanner, stops: Vec<str>) -> str fails { Issue } {
+    let at = s.place()
+    let out: Vec<SourceToken> = []
+    let depth: u64 = 0
+    while !s.ended() {
+        let t = s.now()
+        if depth == 0 && t.kind != .Text && stops.contains(t.text) { break }
+        if t.kind == .Word {
+            t.text = full_name(s.space, read_name(mut s))
+            out.push(t)
+            continue
+        }
+        if t.kind == .Mark {
+            if among(t.text, "( [ { <") { depth += 1 }
+            if among(t.text, ") ] } >") {
+                if depth == 0 { break }
+                depth -= 1
+            }
+            out.push(t)
+        }
+        s.next()
+    }
+    if out.is_empty() { fail issue(at, "expected a type here") }
+    join_tokens(out)
+}
+
+/// Reads the names in the braces of `needs` or `fails`.
+priv fn read_names(mut s: Scanner) -> Vec<str> fails { Issue } {
+    let open = s.place()
+    if !s.is_at("{") { fail issue(open, "expected names in { } here") }
+    s.next()
+    let out: Vec<str> = []
+    while !s.is_at("}") {
+        if s.ended() { fail issue(open, "this bracket is never closed") }
+        if s.now().kind == .Doc || s.is_at(",") {
+            s.next()
+            continue
+        }
+        let name = read_type(mut s, [",", "}"])?
+        if !out.contains(name) { out.push(name) }
+    }
+    s.next()
+    out
+}
+
+/// The tokens as source on one line, spaced as Blood's formatter does.
+priv fn join_tokens(tokens: Vec<SourceToken>) -> str {
+    let out = ""
+    let last = SourceToken { kind: .End, text: "", line: 0, column: 0 }
+    for t in tokens {
+        if t.kind == .Doc { continue }
+        let tight_before = among(t.text, ") ] , : . > ; ?")
+            || (t.text == "(" && last.kind == .Word) || (t.text == "<" && last.kind == .Word)
+        let tight_after = last.text.is_empty() || among(last.text, "( [ . < ?")
+        if !tight_before && !tight_after { out.push(" ") }
+        // A trailing comma before a closing bracket is only there for the layout.
+        if t.text == ")" && last.text == "," { out = out[0..out.len() - 1].clone() }
+        out.push(t.text)
+        last = t.clone()
+    }
+    out
+}

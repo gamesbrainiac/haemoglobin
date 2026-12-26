@@ -1,10 +1,60 @@
 namespace haemo
 
-/// A step that failed: where it is in the feature file, and why. Generated code raises it.
-@derive(Show)
+/// What a test was doing when it failed.
+@derive(Copy, Eq, Show)
+pub enum Phase { World, Before, Step, After }
+
+/// A failure on its way out of a generated test: where it is in the feature file, and why.
+@derive(Eq, Show)
 pub struct StepFailure {
+    /// The feature file and line. Empty for hooks and the World, which belong to the whole case.
     pub at: str
     pub detail: str
+    pub phase: Phase = .Step
+    /// The step's place in the case, counted from 0. Background steps count too.
+    pub step: Option<u64> = .None
+    /// The function that failed, for hooks and the World.
+    pub name: str = ""
+}
+
+/// Step number `step`, counted from 0, failed.
+pub fn step_failure(at: str, step: u64, detail: str) -> StepFailure {
+    StepFailure { at: at.clone(), detail: detail.clone(), step: .Some(step) }
+}
+
+/// The hook or World function called `name` failed.
+pub fn hook_failure(phase: Phase, name: str, detail: str) -> StepFailure {
+    StepFailure { at: "", detail: detail.clone(), phase, name: name.clone() }
+}
+
+@derive(std.Json)
+struct Report {
+    case: str
+    at: str
+    phase: str
+    step: Option<u64>
+    name: str
+    detail: str
+}
+
+/// The failure of the case at `case` as one line: `haemo:v1:` and then JSON. Tools read it from the
+/// output of `blood --json test`, so changing its meaning needs a new version number.
+pub fn StepFailure.report(f: StepFailure, case: str) -> str {
+    let phase = match f.phase {
+        .World => "world",
+        .Before => "before",
+        .Step => "step",
+        .After => "after",
+    }
+    let r = Report {
+        case: case.clone(),
+        at: if f.at.is_empty() { case.clone() } else { f.at.clone() },
+        phase: phase.clone(),
+        step: f.step,
+        name: f.name.clone(),
+        detail: f.detail.clone(),
+    }
+    "haemo:v1:${std.json.encode(r)}"
 }
 
 /// A matcher's failure. `diff` compares the values line by line, and is empty unless one of them

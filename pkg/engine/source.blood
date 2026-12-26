@@ -1,0 +1,197 @@
+/// Splits Blood source into the tokens the scanner needs. Strings, characters and ordinary comments
+/// are recognised so that nothing inside them is mistaken for code.
+namespace haemo.engine
+
+@derive(Copy, Eq, Show)
+priv enum SourceKind {
+    /// A `///` comment. `text` is what follows the slashes.
+    Doc
+    /// A name, keyword or number, such as `fn`, `u64` or `r#test`.
+    Word
+    /// One character, or `->`.
+    Mark
+    /// A string or character.
+    Text
+    End
+}
+
+@derive(Eq, Show)
+priv struct SourceToken {
+    kind: SourceKind
+    text: str
+    line: u64
+    column: u64
+}
+
+/// Walks over the code points of a file.
+struct Cursor {
+    path: str
+    chars: Vec<std.text.Char>
+    at: u64
+    line: u64
+    column: u64
+}
+
+/// The code point `ahead` places on, or 0 past the end.
+pub fn Cursor.peek(c: Cursor, ahead: u64) -> std.text.Char {
+    if c.at + ahead < c.chars.len() { c.chars[c.at + ahead] } else { 0 }
+}
+
+pub fn Cursor.step(mut c: Cursor) {
+    if c.at >= c.chars.len() { return }
+    if c.chars[c.at] == '\n' {
+        c.line += 1
+        c.column = 1
+    } else {
+        c.column += 1
+    }
+    c.at += 1
+}
+
+pub fn Cursor.skip(mut c: Cursor, count: u64) { for _ in 0..count { c.step() } }
+
+pub fn Cursor.ended(c: Cursor) -> bool { c.at >= c.chars.len() }
+
+pub fn Cursor.place(c: Cursor) -> Place { Place { path: c.path.clone(), line: c.line, column: c.column } }
+
+/// The rest of the line.
+pub fn Cursor.take_line(mut c: Cursor) -> str {
+    let out = ""
+    while !c.ended() && c.peek(0) != '\n' {
+        std.text.push_char(mut out, c.peek(0))
+        c.step()
+    }
+    out
+}
+
+priv fn code_points(s: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in s.chars() { out.push(c) }
+    out
+}
+
+/// The tokens of a file, ending with `End`. It fails at a string that is never closed.
+priv fn source_tokens(path: str, source: str) -> Vec<SourceToken> fails { Issue } {
+    let c = Cursor { path: path.clone(), chars: code_points(source), at: 0, line: 1, column: 1 }
+    let out: Vec<SourceToken> = []
+    while !c.ended() {
+        let x = c.peek(0)
+        let line = c.line
+        let column = c.column
+        if x == ' ' || x == '\n' || x == '\t' || x == '\r' || x == 0xFEFF {
+            c.step()
+        } else if x == '/' && c.peek(1) == '/' {
+            let is_doc = c.peek(2) == '/' && c.peek(3) != '/'
+            let text = c.take_line()
+            if is_doc { out.push(SourceToken { kind: .Doc, text: text[3..].clone(), line, column }) }
+        } else if x == '"' {
+            skip_string(mut c)?
+            out.push(SourceToken { kind: .Text, text: "", line, column })
+        } else if x == '\'' {
+            skip_char(mut c)?
+            out.push(SourceToken { kind: .Text, text: "", line, column })
+        } else if x == 'r' && raw_hashes(c) is .Some(hashes) {
+            skip_raw(mut c, hashes)?
+            out.push(SourceToken { kind: .Text, text: "", line, column })
+        } else if is_word_char(x) {
+            let text = ""
+            while is_word_char(c.peek(0)) || (c.peek(0) == '#' && text == "r" && is_word_char(c.peek(1))) {
+                std.text.push_char(mut text, c.peek(0))
+                c.step()
+            }
+            out.push(SourceToken { kind: .Word, text, line, column })
+        } else {
+            let text = ""
+            std.text.push_char(mut text, x)
+            c.step()
+            if x == '-' && c.peek(0) == '>' {
+                text = "->"
+                c.step()
+            }
+            out.push(SourceToken { kind: .Mark, text, line, column })
+        }
+    }
+    out.push(SourceToken { kind: .End, text: "", line: c.line, column: c.column })
+    out
+}
+
+/// How many `#` a raw string that starts here has, or `.None` if this is not one.
+priv fn raw_hashes(c: Cursor) -> Option<u64> {
+    let n: u64 = 0
+    while c.peek(1 + n) == '#' { n += 1 }
+    if c.peek(1 + n) == '"' { .Some(n) } else { .None }
+}
+
+priv fn skip_raw(mut c: Cursor, hashes: u64) fails { Issue } {
+    let start = c.place()
+    c.skip(hashes + 2)
+    while !c.ended() {
+        if c.peek(0) == '"' {
+            let n: u64 = 0
+            while n < hashes && c.peek(1 + n) == '#' { n += 1 }
+            if n == hashes {
+                c.skip(hashes + 1)
+                return
+            }
+        }
+        c.step()
+    }
+    fail issue(start, "this string is never closed")
+}
+
+priv fn skip_char(mut c: Cursor) fails { Issue } {
+    let start = c.place()
+    c.step()
+    while !c.ended() && c.peek(0) != '\n' {
+        if c.peek(0) == '\'' {
+            c.step()
+            return
+        }
+        c.skip(if c.peek(0) == '\\' { 2 } else { 1 })
+    }
+    fail issue(start, "this character is never closed")
+}
+
+/// Skips a string or a `"""` block, with the code in its `${...}` parts.
+priv fn skip_string(mut c: Cursor) fails { Issue } {
+    let start = c.place()
+    let block = c.peek(1) == '"' && c.peek(2) == '"'
+    c.skip(if block { 3 } else { 1 })
+    while !c.ended() {
+        let x = c.peek(0)
+        if x == '\\' {
+            c.skip(2)
+        } else if x == '$' && c.peek(1) == '$' {
+            c.skip(2)
+        } else if x == '$' && c.peek(1) == '{' {
+            c.skip(2)
+            skip_inserted(mut c)?
+        } else if x == '"' && (!block || (c.peek(1) == '"' && c.peek(2) == '"')) {
+            c.skip(if block { 3 } else { 1 })
+            return
+        } else {
+            c.step()
+        }
+    }
+    fail issue(start, "this string is never closed")
+}
+
+/// Skips the code of a `${...}`, whose opening brace has been read, and the closing brace.
+priv fn skip_inserted(mut c: Cursor) fails { Issue } {
+    let depth: u64 = 1
+    while !c.ended() {
+        let x = c.peek(0)
+        if x == '"' {
+            skip_string(mut c)?
+        } else if x == '\'' {
+            skip_char(mut c)?
+        } else if x == 'r' && raw_hashes(c) is .Some(hashes) {
+            skip_raw(mut c, hashes)?
+        } else {
+            if x == '{' { depth += 1 }
+            if x == '}' { depth -= 1 }
+            c.step()
+            if depth == 0 { return }
+        }
+    }
+}

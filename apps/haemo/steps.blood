@@ -1,0 +1,34 @@
+/// `haemo steps`.
+namespace haemo.cli
+
+priv fn steps(o: StepsOptions) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let p = load_project(o.suite)?
+    for s in p.suites {
+        let made = plan(p, s)?
+        // A step that is still missing is no reason not to list the others.
+        if haemo.engine.has_errors(made.source_issues) { fail Stop { issues: made.source_issues.clone() } }
+        if !s.name.is_empty() { say("suite ${s.name}") }
+        let shown: u64 = 0
+        for i in 0..made.uses.len() {
+            if o.unused && made.uses[i] > 0 { continue }
+            shown += 1
+            show_step(made.catalogue.steps[i], made.uses[i])
+        }
+        let what = if o.unused { "unused step" } else { "step" }
+        say(count(shown, what))
+    }
+    0
+}
+
+priv fn show_step(d: haemo.engine.StepDefinition, uses: u64) needs { std.sys.Stdio } {
+    let f = d.function.clone()
+    say(d.expression.source)
+    say("    ${f.name}  ${f.at.short()}  ${count(uses, "use")}")
+    if f.needs.contains("std.test.Asserts") {
+        say("    warning: if an assertion in this step fails, `@after` hooks will not run; use the matchers in `haemo`")
+    }
+    let own = [e.clone() for e in f.fails if e != "haemo.Mismatch"]
+    if own.len() > 1 {
+        say("    note: a failure can only name these types, not show the value: ${std.text.join(own, ", ")}. A single error enum would be shown in full")
+    }
+}

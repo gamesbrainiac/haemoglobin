@@ -1,6 +1,8 @@
 Workspace {
     toolchain: "0.0.23"
     members: [
+        "apps/haemo"
+        "examples/cart"
         "pkg/*"
         "tools/trace"
     ]

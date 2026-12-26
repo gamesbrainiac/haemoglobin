@@ -1,0 +1,111 @@
+/// Joins the steps of every case to the functions that run them.
+namespace haemo.engine
+
+/// The cases of one feature file.
+@derive(Eq, Show)
+pub struct FeatureCases {
+    pub path: str
+    pub cases: Vec<haemo.gherkin.Case>
+}
+
+@derive(Eq, Show)
+pub struct BoundStep {
+    /// Its place in `Catalogue.steps`. `.None` when no function matches, or something is wrong.
+    pub definition: Option<u64>
+    /// The arguments after the World, as Blood source.
+    pub arguments: Vec<str>
+}
+
+@derive(Eq, Show)
+pub struct BoundCase {
+    pub case: haemo.gherkin.Case
+    pub steps: Vec<BoundStep>
+    pub tags: CaseTags
+    /// The places in `Catalogue.hooks` of the hooks that run, in the order declared.
+    pub before: Vec<u64>
+    pub after: Vec<u64>
+}
+
+@derive(Eq, Show)
+pub struct BoundFeature {
+    pub path: str
+    pub cases: Vec<BoundCase>
+}
+
+pub struct Bound {
+    pub features: Vec<BoundFeature>
+    /// How many steps use each of `Catalogue.steps`. A background step counts once, and so does a
+    /// step of an outline.
+    pub uses: Vec<u64>
+    pub issues: Vec<Issue>
+}
+
+/// Binds every case. All problems are reported, not only the first.
+pub fn bind_cases(c: Catalogue, features: Vec<FeatureCases>) -> Bound {
+    let out = Bound { features: [], uses: [0 for _ in c.steps], issues: [] }
+    let missing: Vec<Missing> = []
+    for f in features {
+        let cases: Vec<BoundCase> = []
+        // The lines counted for each definition so far.
+        let counted: Set<(u64, u64)> = []
+        for case in f.cases {
+            let tags = read_case_tags(f.path, case, mut out.issues)
+            let steps: Vec<BoundStep> = []
+            for step in case.steps {
+                let found = find_definition(c, f.path, step, mut out.issues)
+                if found is .None {
+                    let has_none = !c.steps.any({ d => d.expression.match_text(step.text).is_some() })
+                    if has_none { add_missing(mut missing, f.path, step, tags.unfinished) }
+                    steps.push(BoundStep { definition: .None, arguments: [] })
+                    continue
+                }
+                let .Some(i) = found else { continue }
+                if counted.insert((i, step.at.line)) { out.uses[i] += 1 }
+                steps.push(bind_step(c, i, f.path, step, mut out.issues))
+            }
+            cases.push(BoundCase {
+                case: case.clone(),
+                steps,
+                before: hooks_for(c, .Before, case.tags),
+                after: hooks_for(c, .After, case.tags),
+                tags,
+            })
+        }
+        out.features.push(BoundFeature { path: f.path.clone(), cases })
+    }
+    for m in missing { out.issues.push(suggest(c, m)) }
+    out
+}
+
+/// The definition that matches `step`. Several are an error.
+priv fn find_definition(c: Catalogue, path: str, step: haemo.gherkin.CaseStep, mut issues: Vec<Issue>) -> Option<u64> {
+    let found = [i for i in 0..c.steps.len() if c.steps[i].expression.match_text(step.text).is_some()]
+    if found.is_empty() { return .None }
+    if found.len() == 1 { return .Some(found[0]) }
+    let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
+    let lines = ["\n  ${c.steps[i].expression.source}  in ${where_is(c.steps[i].function)}" for i in found]
+    report_once(mut issues, issue(at, "several functions match \"${step.text}\":${std.text.join(lines, "")}"))
+    .None
+}
+
+/// Adds an issue unless it is there already, as it is for each case that shares a background step.
+priv fn report_once(mut issues: Vec<Issue>, i: Issue) { if !issues.contains(i) { issues.push(i.clone()) } }
+
+priv fn bind_step(c: Catalogue, i: u64, path: str, step: haemo.gherkin.CaseStep, mut issues: Vec<Issue>) -> BoundStep {
+    let nothing = BoundStep { definition: .None, arguments: [] }
+    if !c.steps[i].usable { return nothing }
+    let .Some(found) = c.steps[i].expression.match_text(step.text) else { return nothing }
+    try {
+        BoundStep { definition: .Some(i), arguments: write_arguments(c, c.steps[i], path, step, found)? }
+    } catch {
+        e => {
+            report_once(mut issues, e)
+            nothing
+        }
+    }
+}
+
+/// The hooks of one kind that a case with these tags gets.
+priv fn hooks_for(c: Catalogue, kind: AnnotationKind, tags: Vec<str>) -> Vec<u64> {
+    [i for i in 0..c.hooks.len() if c.hooks[i].kind == kind && c.hooks[i].tags.matches(tags)]
+}

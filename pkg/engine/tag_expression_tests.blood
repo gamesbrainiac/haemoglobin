@@ -1,0 +1,34 @@
+namespace haemo.engine
+
+priv fn selects(expression: str, tags: Vec<str>) -> bool fails { TagError } { parse_tags(expression)?.matches(tags) }
+
+test "and binds tighter than or, and not tightest" {
+    assert selects("@a or @b and @c", ["@a"])?
+    assert !selects("(@a or @b) and @c", ["@a"])?
+    assert selects("not @a and @b", ["@b"])?
+    assert !selects("not (@a or @b)", ["@b"])?
+    assert selects("not not @a", ["@a"])?
+    assert selects("@a and @b and not @c", ["@a", "@b"])?
+}
+
+test "an empty tag expression matches everything" {
+    assert selects("  ", [])? && selects("", ["@a"])?
+}
+
+priv fn wrong_at(source: str) -> u64 {
+    match try parse_tags(source) {
+        .Ok(_) => 999,
+        .Err(e) => e.at,
+    }
+}
+
+test "tag expression errors say where" {
+    assert wrong_at("@db and") == 7
+    assert wrong_at("@db and  ") == 7
+    assert wrong_at("@a @b") == 3
+    assert wrong_at("@a and (@b") == 7
+    assert wrong_at("@a)") == 2
+    assert wrong_at("@a and db") == 7
+    assert wrong_at("()") == 1
+    assert wrong_at("@é or") == 5
+}

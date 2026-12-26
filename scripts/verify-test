@@ -5,7 +5,7 @@ set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-verify-test.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bin" "$work/repo/scripts"
+mkdir -p "$work/bin" "$work/repo/scripts" "$work/repo/examples/cart"
 cp "$root/scripts/verify" "$work/repo/scripts/verify"
 printf 'Workspace {\n    toolchain: "0.0.23"\n}\n' > "$work/repo/workspace.blood"
 cat > "$work/bin/blood" <<'FAKE'
@@ -42,6 +42,7 @@ expect "[dev-workflow] All checks pass" passed
 
 names_each_step() {
     for case in "check=blood check" "lint=blood lint" "test=blood test" \
+        "run haemo.cli.main -- check=haemo check" \
         "openspec validate --all --strict=openspec validate"; do
         run 0.0.23 "${case%%=*}"
         [ "$status" -ne 0 ] && [ "$(last_line)" = "verify: failed at: ${case#*=}" ] || return 1

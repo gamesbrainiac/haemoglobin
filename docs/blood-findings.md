@@ -9,7 +9,23 @@ otherwise. Blood is pre-alpha: re-check this page whenever the pinned version ch
   `@deriver` functions can only generate trait impls. Gherkin therefore needs generated source.
 - **Titles are free text.** Quotes (escaped), brackets, `>` , `#` and `£` all work in a title.
 - **`@tag("x")` and `@skip("why")`** work on tests, and `blood test --tag x` filters.
-  `@timeout(ms: N)` is documented but we have not run it.
+  A tag must match `[a-z0-9_-]+`. Anything else, capitals included, is a syntax error.
+- **Several `@tag` lines on one test all count**, next to `@skip` and `@timeout`.
+- **`@timeout(ms: N)` works.** `stop` is then `Timeout` and `detail` is `case timed out after N ms`.
+- **A 20,000 character title works**, and so do line breaks in one. We found no limit.
+- **`$$` is a dollar in every plain string**, titles and `@skip` reasons included. `\\ \" \n \r \t` and
+  `\u{1}` work too, and a lone `{` needs no escape.
+- **A test cannot have the same name as a function** of its namespace, or as another test in it.
+
+```blood
+@tag("one")
+@tag("two") @tag("a-b_3")
+test "cost $$5 \"q\" \\ back é £ {a}" { assert "a$$b\u{1}{x}".len() == 7 }
+@timeout(ms: 200)
+test "slow" { let n: u64 = 0
+    while true { n = (n + 1) % 1000 } }
+```
+
 - **`blood --json test`** prints one JSON object. `choices[]` has `name` (namespace + title),
   `cached` and `observation.{engine, stop, detail, rerun, original, reduced}`. `stop` was `Complete`
   or `Failed`. Skipped tests are in `exclusions[]` as `{name, why}`. Code that does not compile is in
@@ -67,6 +83,21 @@ test "Cart > Adding an item" {
 | one type | `catch { e => ... "$e" }`. The type must implement `Show`, or it is refused |
 | several types | A catch-all cannot be printed. Give each struct type an arm; one last type may use `e` |
 
+Two hooks as `defer a(mut w)?` and `defer b(mut w)?` run `b` first, then `a` even if `b` fails. The
+first failure is the one reported.
+
+`fails` on a function that cannot fail compiles, but `blood lint` advises against it (`unused_fails`).
+
+## Names in signatures
+
+- **A dotted name is absolute, and a bare one belongs to its own namespace** (or the prelude). In
+  `namespace nest`, `struct inner.X` is `inner.X`, not `nest.inner.X`.
+- A method such as `fn World.new` is the exception: it is `<namespace>.World.new`.
+- Identifiers are ASCII only. `_1a` and keywords are accepted as parts of a namespace.
+- `blood new my-app` names the package `my_app`.
+- `blood --json show --docs NAME` has the signature on one line in `items[].sig`, as written.
+- A block string starts with `"""` at the end of a line. `"""` with text after it is a syntax error.
+
 ## Property tests
 
 - `test "x" (seed: u64, mut t: std.Tape)` runs seeds 0 to 7 in the VM and shrinks failures. A bound
@@ -105,8 +136,10 @@ test "Cart > Adding an item" {
 - From the docs, not run: a fetched package cannot use `dbg`, and can only declare names in its own namespace.
 - `std.sys.Process.run(std.sys.command(program))` captures `stdout` and `stderr`.
 
+- A test can run `blood test` in another project through `std.sys.Process.run_status`. It takes about
+  5 seconds each time.
+
 ## Not checked yet
 
-- Several `@tag` attributes on one test.
 - Whether any flag adds per-test durations to the JSON.
 - Linux and Windows.

@@ -1,0 +1,127 @@
+/// Checks captured values against a function's parameters, and writes them as Blood source.
+namespace haemo.engine
+
+const INTEGERS: str = "u8 u16 u32 u64 i8 i16 i32 i64"
+const TABLE: str = "haemo.Table"
+
+/// The types a function may use for the parameter type called `name`.
+priv fn allowed_types(c: Catalogue, name: str) -> Vec<str> {
+    if name == "int" { return INTEGERS.split(" ") }
+    if name == "float" { return ["f64", "f32"] }
+    if c.parser(name) is .Some(f) { return [f.returns.clone()] }
+    ["str"]
+}
+
+/// Why `f` cannot take the values that `e` captures, if it cannot.
+priv fn parameter_problem(c: Catalogue, f: Function, e: Expression) -> Option<str> {
+    let shown = "\n  expression: ${e.source}\n  function:   ${f.signature}"
+    let given = f.params.len() - 1
+    let captured = e.parameters.len()
+    let extra = given == captured + 1 && among(f.params[given].type_name, "str $TABLE")
+    if given != captured && !extra {
+        let count = if captured == 1 { "1 parameter" } else { "$captured parameters" }
+        return .Some("the expression has $count, but ${f.name} takes $given after the World$shown")
+    }
+    for i in 0..given {
+        let p = f.params[i + 1].clone()
+        if p.passing == .Mutable { return .Some("only the World can be `mut`, but `${p.name}` is$shown") }
+        if i == captured { continue }
+        let type_name = e.parameters[i].type_name.clone()
+        let allowed = allowed_types(c, type_name)
+        if !allowed.contains(p.type_name) {
+            return .Some("`${p.name}` is ${p.type_name}, but {$type_name} gives ${std.text.join(allowed, " or ")}$shown")
+        }
+    }
+    .None
+}
+
+/// The arguments of the call for `step`, after the World, as source.
+priv fn write_arguments(c: Catalogue, d: StepDefinition, path: str, step: haemo.gherkin.CaseStep, found: Vec<Captured>) -> Vec<str> fails { Issue } {
+    let at = Place { path: path.clone(), line: step.at.line, column: step.at.column }
+    let out: Vec<str> = []
+    for i in 0..found.len() {
+        let p = d.function.params[i + 1].clone()
+        if c.parser(found[i].type_name) is .Some(f) {
+            out.push("${f.name}(${quote(found[i].value)})${if f.fails.is_empty() { "" } else { "?" }}")
+        } else {
+            out.push(literal(at, p, found[i].value)?)
+        }
+    }
+    let last = if d.function.params.len() > found.len() + 1 { d.function.params[found.len() + 1].type_name.clone() } else { "" }
+    match step.argument {
+        .None => if !last.is_empty() {
+            let needed = if last == TABLE { "a data table" } else { "a doc string" }
+            fail issue(at, "this step needs $needed under it, for ${where_is(d.function)}")
+        },
+        .Doc(doc) => {
+            if last != "str" { fail unwanted(path, doc.at, "a doc string", "str", d) }
+            out.push(quote(doc.content))
+        }
+        .Table(rows) => {
+            if last != TABLE { fail unwanted(path, rows[0].at, "a data table", TABLE, d) }
+            let lines = ["[${std.text.join([quote(cell.value) for cell in r.cells], ", ")}]" for r in rows]
+            out.push("$TABLE.new([${std.text.join(lines, ", ")}])")
+        }
+    }
+    out
+}
+
+priv fn unwanted(path: str, at: haemo.gherkin.Pos, what: str, type_name: str, d: StepDefinition) -> Issue {
+    issue(
+        Place { path: path.clone(), line: at.line, column: at.column },
+        "this step has $what, but ${where_is(d.function)} does not end with a $type_name parameter\n  function: ${d.function.signature}",
+    )
+}
+
+/// `value` as a literal of the type of `p`.
+priv fn literal(at: Place, p: Param, value: str) -> str fails { Issue } {
+    if p.type_name == "str" { return quote(value) }
+    if among(p.type_name, "f32 f64") { return float_literal(at, p, value)? }
+    let negative = value.starts_with("-")
+    let digits = without_zeros(if negative { value[1..].clone() } else { value.clone() })
+    let limits = limits_of(p.type_name)
+    let most = if negative { limits.0.clone() } else { limits.1.clone() }
+    // Numbers without leading zeros compare by length, then digit by digit.
+    if digits.len() > most.len() || (digits.len() == most.len() && digits > most) {
+        let least = if limits.0 == "0" { "0" } else { "-${limits.0}" }
+        fail issue(at, "$value does not fit in `${p.name}: ${p.type_name}`, which holds $least to ${limits.1}")
+    }
+    if negative && digits != "0" { "-$digits" } else { digits }
+}
+
+priv fn without_zeros(digits: str) -> str {
+    let from: u64 = 0
+    while from + 1 < digits.len() && digits.byte(from) == '0' { from += 1 }
+    digits[from..].clone()
+}
+
+/// The digits of the lowest and highest values of an integer type.
+priv fn limits_of(type_name: str) -> (str, str) {
+    match type_name {
+        "u8" => ("0", "255"),
+        "u16" => ("0", "65535"),
+        "u32" => ("0", "4294967295"),
+        "u64" => ("0", "18446744073709551615"),
+        "i8" => ("128", "127"),
+        "i16" => ("32768", "32767"),
+        "i32" => ("2147483648", "2147483647"),
+        _ => ("9223372036854775808", "9223372036854775807"),
+    }
+}
+
+/// `+.5E3` as `0.5e3`: Blood wants digits on both sides of the point, and no plus sign.
+priv fn float_literal(at: Place, p: Param, value: str) -> str fails { Issue } {
+    let negative = value.starts_with("-")
+    let body = if negative || value.starts_with("+") { value[1..].clone() } else { value.clone() }
+    let mark = body.find("E") ?? body.len()
+    let whole = body[0..mark].clone()
+    let ending = body[mark..].clone()
+    let power = ending.replace("E", "e").replace("+", "")
+    if whole.starts_with(".") { whole = "0$whole" }
+    if !whole.contains(".") { whole = "$whole.0" }
+    let out = "${if negative { "-" } else { "" }}$whole$power"
+    let n = std.num.parse_f64(out) ?? fail issue(at, "$value is not a number that `${p.name}: ${p.type_name}` can hold")
+    let limit = if p.type_name == "f32" { 3.4028234e38 } else { 1.7976931348623157e308 }
+    if n > limit || n < -limit { fail issue(at, "$value does not fit in `${p.name}: ${p.type_name}`") }
+    out
+}

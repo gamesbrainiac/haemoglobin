@@ -1,0 +1,95 @@
+namespace haemo.engine
+
+priv fn scan_text(text: str) -> Scanned { scan([SourceFile { path: "steps/cart.blood", text: text.clone() }]) }
+
+priv fn first_issue(text: str) -> str {
+    let s = scan_text(text)
+    if s.issues.is_empty() { "none" } else { "${s.issues[0]}" }
+}
+
+test "[step-definitions] Prose is ignored" {
+    let s = scan_text("namespace cart\n/// Adds an item. Use @when with care.\n///\n/// @when I add {string}\n/// @returns nothing\n/// @given: not this one\npub fn add(mut w: World, name: str) {}\n")
+    assert s.issues.is_empty()
+    let notes = s.functions[0].annotations.clone()
+    assert notes == [Annotation { kind: .When, text: "I add {string}", at: Place { path: "steps/cart.blood", line: 4, column: 11 } }]
+}
+
+test "[step-definitions] Annotation inside a string" {
+    let source = r##"namespace cart
+fn a() -> str { "/// @when x" }
+fn b() -> str { r#"
+/// @when "y"
+"# }
+fn c(n: u64) -> str { "${if n > 1 { "}" } else { "\"" }} $${" }
+fn d() -> str {
+    let s = """
+/// @when z
+"""
+    s
+}
+fn e() -> bool { 'x' == '"' || 'x' == '\'' } // "
+//// @when not a doc comment
+/// @when real
+fn f(mut w: World) {}
+"##
+    let s = scan_text(source)
+    assert s.issues.is_empty()
+    assert [f.name.clone() for f in s.functions if !f.annotations.is_empty()] == ["cart.f"]
+    assert s.functions.len() == 6
+}
+
+test "[step-definitions] Signature over several lines" {
+    let source = "namespace cart.steps\n\n/// @when I add {string}\n@inline\npub fn add(\n    mut w: World,\n    // the name\n    name: str,\n    move costs: Vec<Option<Cost>>,\n)\n    -> bool\n    needs {\n        std.sys.Fs,\n        Prices\n    }\n    fails { std.sys.IoError, Broken }\n{\n    true\n}\n"
+    let s = scan_text(source)
+    assert s.issues.is_empty()
+    let f = s.functions[0].clone()
+    assert f.name == "cart.steps.add" && f.at.line == 5 && f.at.column == 8
+    assert f.params == [
+        Param { name: "w", passing: .Mutable, type_name: "cart.steps.World" },
+        Param { name: "name", passing: .Borrowed, type_name: "str" },
+        Param { name: "costs", passing: .Moved, type_name: "Vec<Option<cart.steps.Cost>>" },
+    ]
+    assert f.returns == "bool"
+    assert f.needs == ["std.sys.Fs", "cart.steps.Prices"]
+    assert f.fails == ["std.sys.IoError", "cart.steps.Broken"]
+    assert f.signature == "pub fn add(mut w: World, name: str, move costs: Vec<Option<Cost>>) -> bool needs { std.sys.Fs, Prices } fails { std.sys.IoError, Broken }"
+}
+
+test "[step-definitions] Stale generated file" {
+    // Only the text of the step files is read, so what generated code calls does not matter.
+    let s = scan_text("namespace cart\n/// @when I add\npub fn add_renamed(mut w: World) {}\n")
+    assert s.issues.is_empty()
+    assert s.functions[0].name == "cart.add_renamed"
+}
+
+test "methods and several namespaces get full names" {
+    let s = scan_text("namespace a\nstruct World { n: u64 }\npub fn World.new() -> World { World { n: 0 } }\nfn b.c() {}\nnamespace d.e;\nfn f(x: a.World, g: |u64| -> u64 from { g }) requires x.n > (1) {}\n")
+    assert s.issues.is_empty()
+    assert [f.name.clone() for f in s.functions] == ["a.World.new", "b.c", "d.e.f"]
+    assert s.functions[0].returns == "a.World"
+    assert s.functions[2].params[0].type_name == "a.World"
+}
+
+test "a type marked @world is found" {
+    let s = scan_text("namespace a.b\n/// State.\n/// @world\n@derive(Show)\npub struct Shop { n: u64 }\n")
+    assert [w.name.clone() for w in s.worlds] == ["a.b.Shop"]
+}
+
+test "source that cannot be read is reported with its place" {
+    assert first_issue("namespace a\n/// @when x\npub struct S {}\n") == "steps/cart.blood:2:11: error: this annotation belongs directly above a top-level function"
+    assert first_issue("namespace a\nimpl X for Y {\n  /// @when x\n  fn f() {}\n}\n").starts_with("steps/cart.blood:3:")
+    assert first_issue("namespace a\n/// @world\nfn f() {}\n").contains("above a struct or an enum")
+    assert first_issue("namespace a\nfn f() { \"abc }\n") == "steps/cart.blood:2:10: error: this string is never closed"
+    assert first_issue("namespace a\nfn f() { { }\n").contains("never closed")
+    assert first_issue("/// @when x\npub fn f(mut w: World) {}\n").contains("needs a `namespace` line")
+    assert first_issue("namespace a\n/// @when x\npub fn f(w) {}\n").contains("expected `name: Type`")
+    assert first_issue("namespace a\n/// @when x\n").starts_with("steps/cart.blood:2:")
+}
+
+test "a broken file does not hide the others" {
+    let s = scan([
+        SourceFile { path: "a.blood", text: "namespace a\nfn f() { \"" },
+        SourceFile { path: "b.blood", text: "namespace a\n/// @when x\npub fn g(mut w: World) {}\n" },
+    ])
+    assert s.issues.len() == 1 && s.functions.len() == 1
+}

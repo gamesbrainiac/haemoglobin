@@ -1,0 +1,29 @@
+/// `haemo generate`.
+namespace haemo.cli
+
+priv fn generate(o: SuiteOptions) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let p = load_project(o.suite)?
+    let c = find_changes(p)?
+    print_issues(c.warnings)
+    for w in c.writes {
+        write_file(p, w.path, w.text)?
+        say("wrote ${w.path}")
+    }
+    for path in c.orphans {
+        try { std.sys.Fs.remove(p.path(path))? } catch { std.sys.IoError { kind, .. } => fail stop(path, "cannot delete this file: ${io_message(kind)}") }
+        say("deleted $path")
+    }
+    let same = c.planned - c.writes.len()
+    say("${count(c.planned, "generated file")}: ${c.writes.len()} written, $same unchanged, ${c.orphans.len()} deleted")
+    0
+}
+
+/// Writes a file of the project in one go, with the folders it needs.
+priv fn write_file(p: Project, inner: str, text: str) needs { std.sys.Fs } fails { Stop } {
+    let path = p.path(inner)
+    try {
+        let dir = std.path.parent(path) ?? ""
+        if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    } catch { std.sys.IoError { kind, .. } => fail stop(inner, "cannot write this file: ${io_message(kind)}") }
+}

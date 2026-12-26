@@ -1,0 +1,99 @@
+/// Writes Blood source: strings, names and indented lines.
+namespace haemo.engine
+
+/// `text` as a Blood string literal, quotes included.
+pub fn quote(text: str) -> str {
+    let out = "\""
+    for c in text.chars() {
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c == '$' {
+            out.push("$$$$")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else if is_hidden(c) {
+            out.push("\\u{${hex(c)}}")
+        } else {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// Characters that would not show in the source, or would change how the line around them reads:
+/// controls, zero-width characters, line separators and direction marks.
+priv fn is_hidden(c: u32) -> bool {
+    c < 32 || (c >= 0x7F && c < 0xA0) || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E)
+        || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF
+}
+
+priv fn hex(n: u32) -> str {
+    let digits = "0123456789abcdef"
+    let left = n.to_u64()
+    let out = ""
+    loop {
+        let d = left % 16
+        out = "${digits[d..d + 1]}$out"
+        left = left / 16
+        if left == 0 { break }
+    }
+    out
+}
+
+/// `text` on one line, for a comment.
+priv fn one_line(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if is_hidden(c) { out.push(" ") } else { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+/// Lines of source with indentation.
+pub struct Lines {
+    text: str
+    depth: u64
+}
+
+pub fn Lines.new() -> Lines { Lines { text: "", depth: 0 } }
+
+/// Adds one line. A blank one gets no indentation.
+pub fn Lines.add(mut l: Lines, line: str) {
+    if !line.is_empty() {
+        l.text.push("    ".repeat(l.depth))
+        l.text.push(line)
+    }
+    l.text.push("\n")
+}
+
+pub fn Lines.open(mut l: Lines, line: str) {
+    l.add(line)
+    l.depth += 1
+}
+
+pub fn Lines.close(mut l: Lines, line: str) {
+    l.depth -= 1
+    l.add(line)
+}
+
+/// `text` as an identifier: other characters become `_`, and a leading digit gets one before it.
+priv fn identifier(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if is_word_char(c) { std.text.push_char(mut out, c) } else { out.push("_") }
+    }
+    if out.is_empty() { return "_" }
+    if out.byte(0) >= '0' && out.byte(0) <= '9' { return "_$out" }
+    out
+}
+
+priv fn is_word_char(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}

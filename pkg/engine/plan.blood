@@ -1,0 +1,120 @@
+/// From the texts of a suite to the files to write. `generate` and `check` share all of this, and
+/// differ only in what they do with the result.
+namespace haemo.engine
+
+/// One test of the plan. Blood reports it as `<namespace>.<title>`.
+@derive(Eq, Show)
+pub struct PlannedCase {
+    pub title: str
+    pub bound: BoundCase
+}
+
+/// A generated file and the feature it comes from.
+@derive(Eq, Show)
+pub struct PlannedFile {
+    pub path: str
+    pub feature: str
+    pub namespace_name: str
+    pub cases: Vec<PlannedCase>
+    pub text: str
+}
+
+pub struct Plan {
+    /// Empty if there is any error.
+    pub files: Vec<PlannedFile>
+    pub catalogue: Catalogue
+    /// How many steps use each of the catalogue's steps.
+    pub uses: Vec<u64>
+    /// Sorted by place. Warnings do not stop the plan from being used.
+    pub issues: Vec<Issue>
+    /// The part of `issues` that comes from steps and hooks, or from features that cannot be read.
+    /// The rest is about joining the two.
+    pub source_issues: Vec<Issue>
+}
+
+/// Plans the generated files of `suite`, in the package called `package_name`. The paths of
+/// `features` and `steps` are relative to the project, and their order is kept.
+pub fn plan_suite(suite: Suite, package_name: str, features: Vec<SourceFile>, steps: Vec<SourceFile>) -> Plan {
+    let catalogue = build_catalogue(suite, scan(steps))
+    let issues = catalogue.issues.clone()
+    let cases = [read_feature_cases(f, mut issues) for f in features]
+    let source_issues = issues.clone()
+    let bound = bind_cases(catalogue, cases)
+    for i in bound.issues { issues.push(i.clone()) }
+    sort_issues(mut issues)
+    let files: Vec<PlannedFile> = []
+    if !has_errors(issues) {
+        let spaces: Vec<str> = []
+        for i in 0..cases.len() {
+            if cases[i].cases.is_empty() { continue }
+            let inner = inner_path(suite, cases[i].path)
+            let space = namespace_for(suite, package_name, inner)
+            // `a-b.feature` and `a_b.feature` would share one.
+            if spaces.contains(space) {
+                let n: u64 = 2
+                while spaces.contains("${space}_$n") { n += 1 }
+                space.push("_$n")
+            }
+            spaces.push(space.clone())
+            let titles = titles_of(cases[i])
+            let feature = bound.features[i].clone()
+            files.push(PlannedFile {
+                path: std.path.join(suite.generated, "${inner}_tests.blood"),
+                feature: cases[i].path.clone(),
+                text: generate_feature(catalogue, suite, feature, space, titles),
+                cases: [PlannedCase { title: titles[j].clone(), bound: feature.cases[j].clone() } for j in 0..titles.len()],
+                namespace_name: space,
+            })
+        }
+    }
+    Plan { files, catalogue, uses: bound.uses.clone(), issues, source_issues }
+}
+
+priv fn read_feature_cases(f: SourceFile, mut issues: Vec<Issue>) -> FeatureCases {
+    let cases = try { haemo.gherkin.expand(haemo.gherkin.parse(f.text)?)? } catch {
+        haemo.gherkin.Invalid { errors } => {
+            for e in errors {
+                issues.push(issue(Place { path: f.path.clone(), line: e.at.line, column: e.at.column }, e.message))
+            }
+            []
+        }
+    }
+    FeatureCases { path: f.path.clone(), cases }
+}
+
+/// `shop/cart` for `features/shop/cart.feature`.
+priv fn inner_path(suite: Suite, path: str) -> str {
+    let folder = "${suite.features}/"
+    let inner = if path.starts_with(folder) { path[folder.len()..].clone() } else { path.clone() }
+    if inner.ends_with(".feature") { inner[0..inner.len() - ".feature".len()].clone() } else { inner }
+}
+
+/// `<package>.haemo_gen.<suite>.<folders and file>`. A suite without a name has no part of its own.
+priv fn namespace_for(suite: Suite, package_name: str, inner: str) -> str {
+    let out = "$package_name.haemo_gen"
+    if !suite.name.is_empty() { out.push(".${suite.name}") }
+    for part in inner.split("/") { out.push(".${identifier(part)}") }
+    out
+}
+
+/// The name in the text of a `package.blood`.
+pub fn read_package_name(path: str, text: str) -> str fails { Issue } {
+    let marker = "name:"
+    let depth: u64 = 0
+    for line in text.lines() {
+        // Dependencies have names too, but deeper in brackets.
+        let outside = depth
+        for c in line.chars() {
+            if c == '{' || c == '[' { depth += 1 }
+            if (c == '}' || c == ']') && depth > 0 { depth -= 1 }
+        }
+        if outside > 1 { continue }
+        let rest = line.trim().clone()
+        if rest.starts_with("Package") && rest.contains("{") { rest = rest[(rest.find("{") ?? 0) + 1..].trim().clone() }
+        if !rest.starts_with(marker) { continue }
+        let parts = rest.split("\"")
+        if parts.len() < 3 { break }
+        return std.text.join([identifier(p) for p in parts[1].split(".")], ".")
+    }
+    fail issue(file_place(path), "cannot find the package's name in this file")
+}

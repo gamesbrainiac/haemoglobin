@@ -1,0 +1,70 @@
+namespace haemo.engine
+
+/// Binds one feature, whose scenario `s` starts on line 2 and has `steps` from line 3 on.
+priv fn bind_text(source: str, steps: str) -> Bound { bind_feature(source, "Feature: f\n  Scenario: s\n$steps") }
+
+priv fn bind_feature(source: str, feature: str) -> Bound {
+    let issues: Vec<Issue> = []
+    let cases = read_feature_cases(SourceFile { path: "a.feature", text: feature.clone() }, mut issues)
+    let out = bind_cases(catalogue_of(source), [cases])
+    for i in issues { out.issues.push(i.clone()) }
+    out
+}
+
+priv fn errors_of(b: Bound) -> Vec<str> { ["$i" for i in b.issues] }
+
+test "[step-binding] Keyword does not matter" {
+    let b = bind_text("/// @given a cart\npub fn start(mut w: World) {}\n", "    When a cart\n    And a cart\n")
+    assert b.issues.is_empty()
+    assert [s.definition for s in b.features[0].cases[0].steps] == [.Some(0), .Some(0)]
+    assert b.uses == [2]
+}
+
+const ADDERS: str = "/// @when I add {string}\npub fn add(mut w: World, name: str) {}\n/// @when I add {word}\npub fn add_word(mut w: World, name: str) {}\n"
+
+test "[step-binding] Ambiguous step" {
+    let b = bind_text(ADDERS, "    When I add \"tea\"\n")
+    assert errors_of(b) == ["a.feature:3:5: error: several functions match \"I add \"tea\"\":\n  I add {string}  in cart.add (steps/cart.blood:5)\n  I add {word}  in cart.add_word (steps/cart.blood:7)"]
+}
+
+test "[step-binding] Duplicate expression" {
+    let errors = catalogue_errors("/// @given a cart\npub fn one(mut w: World) {}\n/// @when a cart\npub fn two(mut w: World) {}\n")
+    assert errors == ["steps/cart.blood:6:11: error: two functions have the expression \"a cart\":\n  cart.one (steps/cart.blood:5)\n  cart.two (steps/cart.blood:7)"]
+}
+
+test "[step-binding] Problems are reported together" {
+    let suite = cart_suite()
+    let plan = plan_suite(
+        suite, "shop",
+        [
+            SourceFile { path: "features/a.feature", text: "Feature: a\n  Scenario: s\n    Given nothing\n" },
+            SourceFile { path: "features/b.feature", text: "Feature: b\n  Scenario: s\n    When I add \"tea\"\n" },
+        ],
+        [SourceFile { path: "steps/cart.blood", text: "$WORLD$ADDERS" }],
+    )
+    assert [i.at.short() for i in plan.issues] == ["features/a.feature:3", "features/b.feature:3"]
+    assert plan.files.is_empty()
+}
+
+test "a problem in a shared step is reported once" {
+    let feature = "Feature: f\n  Background:\n    Given nothing\n  Scenario: a\n    Given nothing\n  Scenario: b\n    When I add \"x\"\n"
+    let b = bind_feature(ADDERS, feature)
+    assert b.issues.len() == 2
+    let wide = bind_feature("/// @given {int}\npub fn n(mut w: World, n: u8) {}\n", feature.replace("nothing", "300"))
+    assert [i.at.short() for i in wide.issues if i.message.contains("fit")] == ["a.feature:3", "a.feature:5"]
+}
+
+test "outline rows and background steps count as one use" {
+    let feature = "Feature: f\n  Background:\n    Given a cart\n  Scenario Outline: a\n    Given <x>\n    Examples:\n      | x |\n      | a cart |\n      | a cart |\n"
+    assert bind_feature("/// @given a cart\npub fn start(mut w: World) {}\n", feature).uses == [2]
+}
+
+const COLOURS: str = "/// @param colour: red | blue\npub fn read_colour(s: str) -> Colour fails { Bad } {}\n/// @when it is {colour}\npub fn paint(mut w: World, c: Colour) {}\n"
+
+test "[step-definitions] Custom parser is used" {
+    let b = bind_text(COLOURS, "    When it is red\n")
+    assert b.issues.is_empty()
+    assert b.features[0].cases[0].steps[0].arguments == ["cart.read_colour(\"red\")?"]
+    let safe = bind_text(COLOURS.replace("fails { Bad } ", ""), "    When it is red\n")
+    assert safe.features[0].cases[0].steps[0].arguments == ["cart.read_colour(\"red\")"]
+}

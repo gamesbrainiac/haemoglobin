@@ -1,0 +1,105 @@
+/// Finds the settings, and reads the files they name.
+namespace haemo.cli
+
+const SETTINGS: str = "haemo.toml"
+
+pub struct Project {
+    /// The folder of the settings file, as a path from the current one. Empty means the current one.
+    pub root: str
+    pub package_name: str
+    pub suites: Vec<haemo.engine.Suite>
+}
+
+/// The path of `inner`, which is relative to the project, as the file system needs it.
+pub fn Project.path(p: Project, inner: str) -> str { if p.root.is_empty() { inner.clone() } else { std.path.join(p.root, inner) } }
+
+/// Finds `haemo.toml` in the current folder or its nearest parent, and reads it. With `suite`, only
+/// the suite of that name is kept.
+pub fn load_project(suite: Option<str>) -> Project needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let root = find_root()?
+    let p = Project { root, package_name: "", suites: [] }
+    let settings = read_file(p, SETTINGS)?
+    let manifest = p.path("package.blood")
+    if !file_exists(manifest)? { fail stop("package.blood", "there is no package.blood next to $SETTINGS; the settings belong in the folder of a Blood package") }
+    try {
+        let all = haemo.engine.read_settings(SETTINGS, settings)?
+        p.suites = haemo.engine.choose_suites(SETTINGS, all, suite)?
+        p.package_name = haemo.engine.read_package_name("package.blood", read_file(p, "package.blood")?)?
+    } catch {
+        haemo.engine.Issue { at, message, warning } => fail Stop { issues: [haemo.engine.Issue { at, message, warning }] },
+        Stop { issues } => fail Stop { issues },
+    }
+    p
+}
+
+/// How many parents to look in. The in-memory file system has no top to stop at.
+const MAX_PARENTS: u64 = 64
+
+priv fn find_root() -> str needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    if file_exists(SETTINGS)? { return "" }
+    // `PWD` tells how many parents there are. Without it, only the current folder is searched.
+    let here = std.sys.Env.var("PWD") ?? ""
+    let depth: u64 = 0
+    for part in here.replace("\\", "/").split("/") { if !part.is_empty() { depth += 1 } }
+    let up = ""
+    for _ in 0..std.num.min(depth, MAX_PARENTS) {
+        up = if up.is_empty() { ".." } else { "$up/.." }
+        if file_exists("$up/$SETTINGS")? { return up }
+    }
+    fail stop(SETTINGS, "there is no $SETTINGS here or in a parent folder; run `haemo init` to add one")
+}
+
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { kind, .. } => fail stop(path, "cannot look for this file: ${io_message(kind)}") }
+}
+
+/// Reads a file of the project.
+priv fn read_file(p: Project, inner: str) -> str needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read_text(p.path(inner))? } catch {
+        std.sys.IoError { kind, .. } => fail stop(inner, "cannot read this file: ${io_message(kind)}"),
+        std.Malformed { .. } => fail stop(inner, "this file is not UTF-8 text"),
+    }
+}
+
+/// The files under `folder` whose names end with `ending`, sorted by path. Hidden folders and
+/// `except` are left out. A folder that does not exist has no files.
+priv fn list_files(p: Project, folder: str, ending: str, except: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Stop } {
+    let out: Vec<str> = []
+    let left: Vec<str> = [folder.clone()]
+    while !left.is_empty() {
+        let dir = left[left.len() - 1].clone()
+        left.truncate(left.len() - 1)
+        if !file_exists(p.path(dir))? { continue }
+        let entries = try { std.sys.Fs.list(p.path(dir))? } catch {
+            std.sys.IoError { kind, .. } => fail stop(dir, "cannot list this folder: ${io_message(kind)}"),
+        }
+        for e in entries {
+            let path = if dir == "." { e.name.clone() } else { "$dir/${e.name}" }
+            if e.name.starts_with(".") || except.contains(path) { continue }
+            if e.kind == .Dir {
+                left.push(path)
+            } else if e.name.ends_with(ending) {
+                out.push(path)
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// Reads the features and steps of a suite, and plans its generated files.
+pub fn plan(p: Project, s: haemo.engine.Suite) -> haemo.engine.Plan needs { std.sys.Fs } fails { Stop } {
+    for folder in [s.features.clone(), s.steps.clone()] {
+        if !file_exists(p.path(folder))? { fail stop(folder, "there is no such folder; create it, or set another one in $SETTINGS") }
+    }
+    let generated = [x.generated.clone() for x in p.suites]
+    let features = read_all(p, list_files(p, s.features, ".feature", generated)?)?
+    let steps = read_all(p, list_files(p, s.steps, ".blood", generated)?)?
+    haemo.engine.plan_suite(s, p.package_name, features, steps)
+}
+
+priv fn read_all(p: Project, paths: Vec<str>) -> Vec<haemo.engine.SourceFile> needs { std.sys.Fs } fails { Stop } {
+    let out: Vec<haemo.engine.SourceFile> = []
+    for path in paths { out.push(haemo.engine.SourceFile { path: path.clone(), text: read_file(p, path)? }) }
+    out
+}

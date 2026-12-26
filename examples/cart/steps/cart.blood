@@ -1,0 +1,61 @@
+/// The steps of the cart's features.
+namespace cart.steps
+
+/// Text that looks like an amount but is too large for one.
+@derive(Eq)
+pub struct BadAmount { pub text: str }
+
+impl std.Show for BadAmount {
+    fn show(x: BadAmount, mut s: str) { s.push("${x.text} is not an amount that fits") }
+}
+
+/// An amount in pounds, as pence.
+///
+/// @param money: £[0-9]+\.[0-9]{2}
+pub fn pence(text: str) -> u64 fails { BadAmount } {
+    let digits = text.replace("£", "").replace(".", "")
+    std.num.parse_u64(digits) ?? fail BadAmount { text: text.clone() }
+}
+
+/// @given an empty cart
+pub fn empty_cart(mut w: World) { w.cart = cart.Cart.new() }
+
+/// @given these items:
+pub fn these_items(mut w: World, items: haemo.Table) fails { haemo.TableError, BadAmount } {
+    for row in items.records()? { w.cart.add(row.get("item")?, pence(row.get("price")?)?) }
+}
+
+/// @when I add a/an/another {string} costing {money}
+pub fn add(mut w: World, name: str, price: u64) { w.cart.add(name, price) }
+
+/// @when I remove the {string}
+pub fn remove(mut w: World, name: str) fails { cart.CartError } { w.cart.remove(name)? }
+
+/// @when I try to remove the {string}
+pub fn try_to_remove(mut w: World, name: str) {
+    try { w.cart.remove(name)? } catch { e => w.refusal = .Some("$e") }
+}
+
+/// @given a discount of {int}%
+pub fn discount(mut w: World, percent: u64) fails { cart.CartError } { w.cart.set_discount(percent)? }
+
+/// @when I print the receipt
+pub fn print_receipt(mut w: World) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(RECEIPT, w.cart.receipt())?
+}
+
+/// @then the total is {money}
+pub fn total_is(mut w: World, want: u64) fails { haemo.Mismatch } { haemo.equal("total", w.cart.total(), want)? }
+
+/// @then the cart has {int} item(s)
+pub fn item_count(mut w: World, want: u64) fails { haemo.Mismatch } {
+    haemo.equal("items", w.cart.items.len(), want)?
+}
+
+/// @then I am told {string}
+pub fn told(mut w: World, want: str) fails { haemo.Mismatch } { haemo.equal("refusal", w.refusal.clone() ?? "", want)? }
+
+/// @then the receipt reads
+pub fn receipt_reads(mut w: World, want: str) needs { std.sys.Fs } fails { haemo.Mismatch, std.sys.IoError, std.Malformed } {
+    haemo.equal("receipt", std.sys.Fs.read_text(RECEIPT)?, want)?
+}

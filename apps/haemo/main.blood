@@ -1,0 +1,54 @@
+/// The `haemo` command.
+namespace haemo.cli
+
+
+
+/// Writes and checks the Blood tests of Gherkin features.
+@cli.Command(name: "haemo", version: "0.1.0")
+@derive(cli.Command)
+pub enum Command {
+    @cli.Command(help: "Add settings, a sample feature and its steps to a Blood project")
+    Init
+    @cli.Command(help: "Write the tests of every feature")
+    Generate { options: SuiteOptions }
+    @cli.Command(help: "Check that the generated tests are up to date, without writing")
+    Check { options: SuiteOptions }
+    @cli.Command(help: "List the steps that the project defines")
+    Steps { options: StepsOptions }
+}
+
+@derive(cli.Command)
+pub struct SuiteOptions {
+    @cli.Command(help: "Use only the suite of this name")
+    suite: Option<str>
+}
+
+@derive(cli.Command)
+pub struct StepsOptions {
+    @cli.Command(help: "Use only the suite of this name")
+    suite: Option<str>
+    @cli.Command(help: "List only the steps that no feature uses")
+    unused: bool
+}
+
+/// Exits 0 when all is well, 1 when `check` finds stale files, and 2 when the command cannot do its
+/// job.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
+
+/// Runs the command with `args`, which do not include the program's name.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let command = try { cli.parse<Command>(args)? } catch { u => return cli.report(u) }
+    try {
+        match command {
+            .Init => init()?,
+            .Generate { options } => generate(options)?,
+            .Check { options } => check(options)?,
+            .Steps { options } => steps(options)?,
+        }
+    } catch {
+        Stop { issues } => {
+            print_issues(issues)
+            2
+        }
+    }
+}

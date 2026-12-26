@@ -1,0 +1,6 @@
+Package {
+    name: "outcomes"
+    caps: []
+    test_caps: [.Fs]
+    deps: [Dep { name: "haemo", caps: [] }]
+}

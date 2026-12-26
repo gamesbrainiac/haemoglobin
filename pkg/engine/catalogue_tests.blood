@@ -1,0 +1,101 @@
+namespace haemo.engine
+
+const WORLD: str = "namespace cart\npub struct World { n: u64 }\npub fn World.new() -> World { World { n: 0 } }\n"
+
+priv fn cart_suite() -> Suite {
+    Suite { name: "", features: "features", steps: "steps", generated: "haemo_gen", world: .Some("cart.World"), layers: [] }
+}
+
+/// The catalogue of a World and `source`, whose first line is line 4.
+priv fn catalogue_of(source: str) -> Catalogue {
+    build_catalogue(cart_suite(), scan([SourceFile { path: "steps/cart.blood", text: "$WORLD$source" }]))
+}
+
+priv fn catalogue_errors(source: str) -> Vec<str> { ["$i" for i in catalogue_of(source).issues] }
+
+test "[step-definitions] Annotated function is a step" {
+    let c = catalogue_of("/// @when I add {string}\npub fn add(mut w: World, name: str) needs { std.sys.Fs } fails { Bad } {}\n")
+    assert c.issues.is_empty() && c.steps.len() == 1
+    let s = c.steps[0].clone()
+    assert s.expression.source == "I add {string}" && s.kind == .When
+    let f = s.function.clone()
+    assert f.name == "cart.add" && f.at.path == "steps/cart.blood" && f.at.line == 5
+    assert f.needs == ["std.sys.Fs"] && f.fails == ["cart.Bad"]
+    assert [p.type_name.clone() for p in f.params] == ["cart.World", "str"]
+}
+
+test "[step-definitions] Several expressions on one function" {
+    let c = catalogue_of("/// @given a cart\n/// @step a new cart\npub fn start(mut w: World) {}\n")
+    assert [s.expression.source.clone() for s in c.steps] == ["a cart", "a new cart"]
+    assert c.steps[0].function == c.steps[1].function
+}
+
+test "[step-definitions] Private function" {
+    assert catalogue_errors("/// @when x\npriv fn x(mut w: World) {}\n") == ["steps/cart.blood:5:9: error: cart.x must be `pub`, so that generated code can call it"]
+}
+
+test "[step-definitions] Step without a World parameter" {
+    let expected = "steps/cart.blood:5:8: error: the first parameter of cart.x must be the World: `mut w: cart.World`"
+    assert catalogue_errors("/// @when x\npub fn x() {}\n") == [expected.clone()]
+    assert catalogue_errors("/// @when x\npub fn x(w: World) {}\n") == [expected.clone()]
+    assert catalogue_errors("/// @when x\npub fn x(mut n: u64) {}\n") == [expected.clone()]
+}
+
+test "[step-definitions] World cannot be built" {
+    let suite = cart_suite()
+    suite.world = .Some("cart.Shop")
+    let missing = build_catalogue(suite, scan([SourceFile { path: "steps/a.blood", text: WORLD }]))
+    assert missing.issues[0].message == "the World type cart.Shop needs a function `pub fn cart.Shop.new() -> cart.Shop` in this folder"
+    let takes_one = WORLD.replace("new()", "new(n: u64)")
+    let wrong = build_catalogue(cart_suite(), scan([SourceFile { path: "steps/a.blood", text: takes_one }]))
+    assert "${wrong.issues[0]}".starts_with("steps/a.blood:3:8: error: ") && wrong.issues[0].message.contains("take no arguments")
+}
+
+test "the World can be marked instead of set" {
+    let suite = cart_suite()
+    suite.world = .None
+    let marked = WORLD.replace("pub struct", "/// @world\npub struct")
+    assert build_catalogue(suite, scan([SourceFile { path: "a.blood", text: marked.clone() }])).world == "cart.World"
+    let none = build_catalogue(suite, scan([SourceFile { path: "a.blood", text: WORLD }]))
+    assert none.issues.len() == 1 && none.issues[0].message.contains("there is no World type")
+    let two = build_catalogue(suite, scan([
+        SourceFile { path: "a.blood", text: marked.clone() },
+        SourceFile { path: "b.blood", text: marked.replace("namespace cart", "namespace shop") },
+    ]))
+    assert two.issues[0].at.path == "b.blood" && two.issues[0].message.contains("cart.World and shop.World")
+}
+
+test "[step-definitions] Hook with a tag expression" {
+    let c = catalogue_of("/// @before @db and not @slow\npub fn open(mut w: World) {}\n/// @after\npub fn close(mut w: World) {}\n")
+    assert c.issues.is_empty()
+    assert hooks_for(c, .Before, ["@db"]) == [0]
+    assert hooks_for(c, .Before, ["@db", "@slow"]).is_empty()
+    assert hooks_for(c, .After, []) == [1]
+}
+
+test "[step-definitions] Invalid tag expression" {
+    let errors = catalogue_errors("/// @before @db and\npub fn open(mut w: World) {}\n")
+    assert errors == ["steps/cart.blood:4:20: error: expected a tag, `not` or ( at the end of the tag expression"]
+}
+
+test "[step-definitions] Hook with extra parameters" {
+    let errors = catalogue_errors("/// @before\npub fn open(mut w: World, n: u64) {}\n")
+    assert errors == ["steps/cart.blood:5:8: error: the hook cart.open can only take the World: `mut w: cart.World`"]
+}
+
+test "[step-definitions] Wrong parser signature" {
+    let errors = catalogue_errors("/// @param colour: red | blue\npub fn colour(s: str, n: u64) -> Colour {}\n")
+    assert errors.len() == 1
+    assert errors[0].starts_with("steps/cart.blood:5:8: error: the parser of {colour} must take one text and return the value: `pub fn colour(text: str) -> <Type>`")
+}
+
+test "parameter patterns are split outside of brackets" {
+    assert split_patterns(r"red | (a|b)c | [|] | x\|y") == ["red", "(a|b)c", "[|]", r"x\|y"]
+    assert catalogue_errors("/// @param colour red\npub fn c(s: str) -> C {}\n")[0].contains("expected `@param <name>: <pattern> | <pattern>`")
+    assert catalogue_errors("/// @param int: red\npub fn c(s: str) -> C {}\n")[0].contains("already a type with this name")
+}
+
+test "a bad expression is reported at the part at fault" {
+    let errors = catalogue_errors("/// @when I add {thing}\npub fn x(mut w: World) {}\n")
+    assert errors[0].starts_with("steps/cart.blood:4:17: error: This Cucumber Expression has a problem at column 7:")
+}

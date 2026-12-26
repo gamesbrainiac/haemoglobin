@@ -41,6 +41,8 @@ trap 'rm -rf "$work"' EXIT
 
 list_tests() { blood --json test --list > "$work/list.json"; }
 self_test() { ./scripts/verify-test > "$work/titles.txt"; }
+e2e_test() { ./scripts/e2e-test >> "$work/titles.txt"; }
+example_check() { (cd examples/cart && blood run haemo.cli.main -- check); }
 trace() {
     set -- --list "$work/list.json" --titles "$work/titles.txt"
     for change in $changes; do set -- "$@" --change "$change"; done
@@ -50,12 +52,14 @@ trace() {
 step "blood check" blood check
 step "blood lint" blood lint
 step "blood test" blood test
+step "haemo check" example_check
 step "openspec validate" openspec validate --all --strict
 if [ "${VERIFY_SELF_TEST:-}" = running ]; then
-    # verify-test is running this script, so do not run it again.
+    # verify-test is running this script, so do not run it again. It has no projects either.
     : > "$work/titles.txt"
 else
     step "scripts/verify-test" self_test
+    step "scripts/e2e-test" e2e_test
 fi
 step "blood test --list" list_tests
 step "trace" trace

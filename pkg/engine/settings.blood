@@ -1,0 +1,159 @@
+/// Reads `haemo.toml`.
+///
+///     world = "cart.steps.World"      # or mark the type with `@world`
+///     layers = ["std.sys.MemFs"]
+///     features = "features"           # the folders shown are the defaults
+///     steps = "steps"
+///     generated = "haemo_gen"
+///
+/// A project with several suites has a `[suites.<name>]` table for each instead. Their folders are
+/// `features/<name>`, `steps/<name>` and `haemo_gen/<name>` unless set.
+namespace haemo.engine
+
+/// A set of features with its own steps and World. Paths are relative to the settings file.
+@derive(Eq, Show)
+pub struct Suite {
+    /// Empty when the project has only one suite, which needs no name.
+    pub name: str
+    pub features: str
+    pub steps: str
+    pub generated: str
+    /// The full name of the World type. `.None` means the type marked `@world`.
+    pub world: Option<str>
+    pub layers: Vec<str>
+}
+
+const SUITE_KEYS: str = "features steps generated world layers"
+
+priv fn suite_keys() -> Vec<str> { SUITE_KEYS.split(" ") }
+
+/// The suites in `text`, the contents of the settings file at `path`.
+pub fn read_settings(path: str, text: str) -> Vec<Suite> fails { Issue } {
+    let root = try { toml.parse(text)? } catch {
+        toml.Error { line, col, msg, .. } => fail issue(Place { path: path.clone(), line, column: col }, msg),
+    }
+    let .Table(entries) = root else { fail issue(file_place(path), "the settings must be a table") }
+    let r = Settings { path: path.clone(), text: text.clone() }
+    let own: Vec<toml.Entry> = []
+    let named: Vec<toml.Entry> = []
+    let several = false
+    for e in entries {
+        if e.key != "suites" {
+            own.push(e.clone())
+            continue
+        }
+        several = true
+        let .Table(tables) = e.value else { fail r.wrong("suites", "`suites` must hold tables such as [suites.api]") }
+        for t in tables { named.push(t.clone()) }
+    }
+    let out: Vec<Suite> = []
+    if several {
+        if !own.is_empty() {
+            r.known(own[0].key, "suites")?
+            fail r.wrong(own[0].key, "`${own[0].key}` must move into one of the [suites.<name>] tables")
+        }
+        if named.is_empty() { fail r.wrong("suites", "`suites` needs at least one [suites.<name>] table") }
+        for t in named {
+            if identifier(t.key) != t.key {
+                fail r.wrong(t.key, "the suite name \"${t.key}\" may only hold letters, digits and _, and not start with a digit")
+            }
+            let .Table(fields) = t.value else { fail r.wrong(t.key, "the suite ${t.key} must be a table") }
+            out.push(read_suite(r, t.key, fields)?)
+        }
+    } else {
+        out.push(read_suite(r, "", own)?)
+    }
+    check_overlap(r, out)?
+    out
+}
+
+struct Settings {
+    path: str
+    text: str
+}
+
+/// An error at the first line that sets `key`.
+priv fn Settings.wrong(r: Settings, key: str, message: str) -> Issue {
+    let line: u64 = 0
+    for l in r.text.lines() {
+        line += 1
+        let start = l.trim()
+        if start.starts_with(key) || start.starts_with("\"$key\"") || (start.starts_with("[") && start.contains(key)) {
+            return issue(Place { path: r.path.clone(), line, column: 1 }, message)
+        }
+    }
+    issue(file_place(r.path), message)
+}
+
+/// Fails if `key` is not a setting. `extra` is one more that is allowed where it is written.
+priv fn Settings.known(r: Settings, key: str, extra: str) fails { Issue } {
+    let keys = suite_keys()
+    if keys.contains(key) { return }
+    if !extra.is_empty() { keys.push(extra.clone()) }
+    let hint = if closest(key, keys) is .Some(k) { "did you mean `$k`?" } else { "the settings are ${std.text.join(keys, ", ")}" }
+    fail r.wrong(key, "there is no setting `$key`; $hint")
+}
+
+priv fn read_suite(r: Settings, name: str, fields: Vec<toml.Entry>) -> Suite fails { Issue } {
+    let folder = if name.is_empty() { "" } else { "/$name" }
+    let s = Suite {
+        name: name.clone(),
+        features: "features$folder",
+        steps: "steps$folder",
+        generated: "haemo_gen$folder",
+        world: .None,
+        layers: [],
+    }
+    for f in fields {
+        r.known(f.key, if name.is_empty() { "suites" } else { "" })?
+        if f.key == "layers" {
+            let .Array(items) = f.value else { fail r.wrong(f.key, "`layers` must be a list of names") }
+            for x in items {
+                let .Str(layer) = x else { fail r.wrong(f.key, "`layers` must be a list of names") }
+                s.layers.push(layer.clone())
+            }
+            continue
+        }
+        let .Str(text) = f.value else { fail r.wrong(f.key, "`${f.key}` must be text in quotes") }
+        if text.trim().is_empty() { fail r.wrong(f.key, "`${f.key}` is empty") }
+        if f.key == "world" {
+            s.world = .Some(text.clone())
+            continue
+        }
+        let folder_path = clean_folder(text)
+        if folder_path.starts_with("/") || folder_path == ".." || folder_path.starts_with("../") {
+            fail r.wrong(f.key, "`${f.key}` must be a folder inside the project")
+        }
+        if f.key == "features" { s.features = folder_path } else if f.key == "steps" { s.steps = folder_path } else { s.generated = folder_path }
+    }
+    if s.generated == "." { fail r.wrong("generated", "`generated` must be a folder of its own") }
+    s
+}
+
+/// `./a//b/` as `a/b`.
+priv fn clean_folder(text: str) -> str { std.path.normalize(text.trim().replace("\\", "/")) }
+
+/// Whether `inner` is the folder `outer` or is somewhere in it.
+priv fn is_inside(inner: str, outer: str) -> bool { inner == outer || inner.starts_with("$outer/") }
+
+priv fn check_overlap(r: Settings, suites: Vec<Suite>) fails { Issue } {
+    for i in 0..suites.len() {
+        for j in 0..suites.len() {
+            if i == j || !is_inside(suites[i].generated, suites[j].generated) { continue }
+            fail r.wrong(
+                suites[i].name,
+                "the suites ${suites[j].name} and ${suites[i].name} would both write to ${suites[i].generated}; give each its own `generated` folder",
+            )
+        }
+    }
+}
+
+/// The suites to use: all of them, or the one called `name`.
+pub fn choose_suites(path: str, suites: Vec<Suite>, name: Option<str>) -> Vec<Suite> fails { Issue } {
+    let .Some(wanted) = name else { return suites.clone() }
+    let out = [s.clone() for s in suites if s.name == wanted && !wanted.is_empty()]
+    if !out.is_empty() { return out }
+    let names = [s.name.clone() for s in suites if !s.name.is_empty()]
+    let known = if names.is_empty() { "this project has one suite, without a name" } else { "the suites are ${std.text.join(names, ", ")}" }
+    fail issue(file_place(path), "there is no suite \"$wanted\"; $known")
+}

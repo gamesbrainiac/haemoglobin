@@ -1,0 +1,83 @@
+/// Problems found in the files of a project, each with the place to fix.
+namespace haemo.engine
+
+/// A place in a file. Lines and columns count from 1, and a line of 0 means the file as a whole.
+@derive(Eq, Show)
+pub struct Place {
+    pub path: str
+    pub line: u64
+    pub column: u64
+}
+
+/// `steps/cart.blood:12`.
+pub fn Place.short(p: Place) -> str { if p.line == 0 { p.path.clone() } else { "${p.path}:${p.line}" } }
+
+@derive(Eq)
+pub struct Issue {
+    pub at: Place
+    /// The first line is the summary. The others explain it.
+    pub message: str
+    /// A warning does not stop anything from being written.
+    pub warning: bool
+}
+
+/// `features/cart.feature:8:5: error: message`.
+impl std.Show for Issue {
+    fn show(x: Issue, mut s: str) {
+        s.push(x.at.short())
+        if x.at.line > 0 && x.at.column > 0 { s.push(":${x.at.column}") }
+        s.push(if x.warning { ": warning: " } else { ": error: " })
+        s.push(x.message)
+    }
+}
+
+priv fn issue(at: Place, message: str) -> Issue {
+    Issue { at: at.clone(), message: message.clone(), warning: false }
+}
+
+/// Whether any of `issues` is an error.
+pub fn has_errors(issues: Vec<Issue>) -> bool { issues.any({ i => !i.warning }) }
+
+priv fn file_place(path: str) -> Place { Place { path: path.clone(), line: 0, column: 0 } }
+
+/// Sorts by file, then by line and column.
+priv fn sort_issues(mut issues: Vec<Issue>) {
+    issues.sort_by { a, b =>
+        if a.at.path != b.at.path {
+            a.at.path.cmp(b.at.path)
+        } else if a.at.line != b.at.line {
+            a.at.line.cmp(b.at.line)
+        } else {
+            a.at.column.cmp(b.at.column)
+        }
+    }
+}
+
+/// How many single-character edits turn `a` into `b`.
+priv fn edit_distance(a: str, b: str) -> u64 {
+    let row: Vec<u64> = [i for i in 0..=b.len()]
+    for i in 0..a.len() {
+        let corner = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let change = if a.byte(i) == b.byte(j) { corner } else { corner + 1 }
+            corner = row[j + 1]
+            row[j + 1] = std.num.min(change, std.num.min(row[j], row[j + 1]) + 1)
+        }
+    }
+    row[b.len()]
+}
+
+/// The one of `known` that is close enough to `name` to be what was meant.
+priv fn closest(name: str, known: Vec<str>) -> Option<str> {
+    let best: Option<str> = .None
+    let least: u64 = 3
+    for k in known {
+        let d = edit_distance(name, k)
+        if d < least && d < k.len() {
+            least = d
+            best = .Some(k.clone())
+        }
+    }
+    best
+}

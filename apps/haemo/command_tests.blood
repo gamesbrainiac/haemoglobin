@@ -1,0 +1,231 @@
+/// Runs the commands on an in-memory file system.
+namespace haemo.cli
+
+struct Ran {
+    code: u8
+    out: str
+    err: str
+}
+
+priv fn haemo_run(args: Vec<str>) -> Ran needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.clear_stderr()
+    let code = run(args)
+    Ran { code, out: std.sys.Stdio.Capture.stdout_text() ?? "", err: std.sys.Stdio.Capture.stderr_text() ?? "" }
+}
+
+/// Writes a file and the folders above it.
+priv fn put(path: str, text: str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".") ?? ()
+    std.sys.write_text(path, text) ?? ()
+}
+
+priv fn get(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "(missing)" }
+
+const STEP_FILE: str = "namespace shop.steps\npub struct World { n: u64 }\npub fn World.new() -> World { World { n: 0 } }\n/// @given a cart\npub fn cart(mut w: World) {}\n"
+const FEATURE_FILE: str = "Feature: f\n  Scenario: s\n    Given a cart\n"
+
+/// A project with one feature, in the current folder.
+priv fn put_project() needs { std.sys.Fs } {
+    put("package.blood", "Package {\n    name: \"shop\"\n}\n")
+    put("haemo.toml", "world = \"shop.steps.World\"\n")
+    put("steps/a.blood", STEP_FILE)
+    put("features/a.feature", FEATURE_FILE)
+}
+
+test "[project-config] No settings file" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        for command in ["generate", "check", "steps"] {
+            let r = haemo_run([command.clone()])
+            assert r.code == 2
+            assert r.err.contains("there is no haemo.toml") && r.err.contains("`haemo init`")
+        }
+    }
+}
+
+test "[project-config] Unknown setting" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("haemo.toml", "feature = \"specs\"\n")
+        let r = haemo_run(["check"])
+        assert r.code == 2
+        assert r.err == "haemo.toml:1:1: error: there is no setting `feature`; did you mean `features`?\n"
+    }
+}
+
+test "[project-config] Overlapping folders" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("haemo.toml", "[suites.api]\ngenerated = \"gen\"\n[suites.ui]\ngenerated = \"gen/ui\"\n")
+        let r = haemo_run(["generate"])
+        assert r.code == 2 && r.err.contains("the suites api and ui would both write to gen/ui")
+    }
+}
+
+test "only the chosen suite is used" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("haemo.toml", "[suites.api]\nworld = \"shop.steps.World\"\nsteps = \"steps\"\n[suites.ui]\nworld = \"shop.steps.World\"\nsteps = \"steps\"\n")
+        put("features/api/a.feature", FEATURE_FILE)
+        put("features/ui/a.feature", FEATURE_FILE)
+        assert haemo_run(["generate", "--suite", "api"]).code == 0
+        assert get("haemo_gen/api/a_tests.blood").contains("namespace shop.haemo_gen.api.a\n")
+        assert get("haemo_gen/ui/a_tests.blood") == "(missing)"
+        assert haemo_run(["check", "--suite", "db"]).err.contains("there is no suite \"db\"")
+    }
+}
+
+test "nested features and folders that are missing" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("features/z.feature", FEATURE_FILE)
+        put("features/b/2 x.feature", FEATURE_FILE)
+        put("features/.hidden/c.feature", FEATURE_FILE)
+        put("features/notes.txt", "not a feature")
+        let p = load_project(.None)?
+        assert list_files(p, "features", ".feature", [])? == ["features/a.feature", "features/b/2 x.feature", "features/z.feature"]
+        assert haemo_run(["generate"]).code == 0
+        assert get("haemo_gen/b/2 x_tests.blood").contains("namespace shop.haemo_gen.b._2_x\n")
+        put("haemo.toml", "steps = \"no\"\n")
+        let r = haemo_run(["generate"])
+        assert r.code == 2 && r.err.starts_with("no: error: there is no such folder")
+    }
+}
+
+test "[test-generation] Second run changes nothing" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        assert haemo_run(["generate"]).out == "wrote haemo_gen/a_tests.blood\n1 generated file: 1 written, 0 unchanged, 0 deleted\n"
+        let before = get("haemo_gen/a_tests.blood")
+        assert haemo_run(["generate"]).out == "1 generated file: 0 written, 1 unchanged, 0 deleted\n"
+        assert get("haemo_gen/a_tests.blood") == before
+    }
+}
+
+test "[test-generation] Deleted feature" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("features/b.feature", FEATURE_FILE)
+        put("haemo_gen/mine_tests.blood", "namespace mine\n")
+        assert haemo_run(["generate"]).code == 0
+        std.sys.Fs.remove("features/b.feature")?
+        assert haemo_run(["check"]).err.contains("haemo_gen/b_tests.blood: its feature is gone")
+        assert haemo_run(["generate"]).out.contains("deleted haemo_gen/b_tests.blood")
+        assert get("haemo_gen/b_tests.blood") == "(missing)"
+        assert get("haemo_gen/a_tests.blood") != "(missing)"
+        // It has no marker, so it is not ours to delete.
+        assert get("haemo_gen/mine_tests.blood") == "namespace mine\n"
+    }
+}
+
+test "[test-generation] Hand-written file in the way" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("features/0.feature", FEATURE_FILE)
+        put("haemo_gen/a_tests.blood", "namespace mine\n")
+        let r = haemo_run(["generate"])
+        assert r.code == 2 && r.err.starts_with("haemo_gen/a_tests.blood: error: this file is in the way")
+        assert get("haemo_gen/a_tests.blood") == "namespace mine\n"
+        assert get("haemo_gen/0_tests.blood") == "(missing)"
+    }
+}
+
+test "[test-generation] Errors stop all writing" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        assert haemo_run(["generate"]).code == 0
+        let before = get("haemo_gen/a_tests.blood")
+        put("features/a.feature", FEATURE_FILE.replace("Scenario: s", "Scenario: renamed"))
+        put("features/b.feature", FEATURE_FILE.replace("a cart", "nothing"))
+        let r = haemo_run(["generate"])
+        assert r.code == 2 && r.err.starts_with("features/b.feature:3:5: error: no function matches")
+        assert get("haemo_gen/a_tests.blood") == before && get("haemo_gen/b_tests.blood") == "(missing)"
+    }
+}
+
+test "[test-generation] Files are current" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        assert haemo_run(["generate"]).code == 0
+        let r = haemo_run(["check"])
+        assert r.code == 0 && r.out == "1 generated file up to date\n" && r.err.is_empty()
+    }
+}
+
+test "[test-generation] Files are stale" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        assert haemo_run(["generate"]).code == 0
+        let before = get("haemo_gen/a_tests.blood")
+        put("features/a.feature", FEATURE_FILE.replace("Scenario: s", "Scenario: renamed"))
+        put("features/b.feature", FEATURE_FILE)
+        let r = haemo_run(["check"])
+        assert r.code == 1
+        assert r.err == "haemo_gen/a_tests.blood: out of date\nhaemo_gen/b_tests.blood: missing\nhaemo: 2 generated files not up to date; run `haemo generate`\n"
+        assert get("haemo_gen/a_tests.blood") == before && get("haemo_gen/b_tests.blood") == "(missing)"
+    }
+}
+
+const MORE_STEPS: str = "/// @when I pay\npub fn pay(mut w: World) needs { std.test.Asserts } { assert true }\n"
+
+test "[step-definitions] Unused steps" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("steps/a.blood", "$STEP_FILE/// @when I pay\npub fn pay(mut w: World) {}\n")
+        // A step that is still missing does not get in the way.
+        put("features/b.feature", FEATURE_FILE.replace("a cart", "nothing"))
+        assert haemo_run(["steps"]).out == "a cart\n    shop.steps.cart  steps/a.blood:5  1 use\nI pay\n    shop.steps.pay  steps/a.blood:7  0 uses\n2 steps\n"
+        assert haemo_run(["steps", "--unused"]).out == "I pay\n    shop.steps.pay  steps/a.blood:7  0 uses\n1 unused step\n"
+    }
+}
+
+test "[step-definitions] Bare assertion warning" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put_project()
+        put("steps/a.blood", "$STEP_FILE$MORE_STEPS")
+        let r = haemo_run(["steps", "--unused"])
+        assert r.code == 0 && r.out.contains("warning: if an assertion in this step fails, `@after` hooks will not run")
+    }
+}
+
+test "[project-config] Existing settings are kept" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put("package.blood", "Package { name: \"shop\" }\n")
+        put("haemo.toml", "# mine\n")
+        let r = haemo_run(["init"])
+        assert r.code == 2 && r.err.contains("set up already")
+        assert get("haemo.toml") == "# mine\n"
+        assert !std.sys.Fs.exists("features")? && !std.sys.Fs.exists("steps")?
+    }
+}
+
+test "[project-config] Not a Blood project" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        let r = haemo_run(["init"])
+        assert r.code == 2 && r.err.contains("`blood new`")
+        assert !std.sys.Fs.exists("haemo.toml")?
+    }
+}
+
+test "init keeps the files it finds and makes a project that generates" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        put("package.blood", "Package { name: \"shop\" }\n")
+        put("features/greeting.feature", FEATURE.replace("Ada", "Bo"))
+        let r = haemo_run(["init"])
+        assert r.code == 0 && r.out.contains("kept features/greeting.feature") && r.out.contains("wrote haemo.toml")
+        assert get("features/greeting.feature").contains("Bo")
+        assert get("steps/greeting.blood").starts_with("/// The World") && get("steps/greeting.blood").contains("namespace shop.steps\n")
+        assert haemo_run(["generate"]).code == 0
+    }
+}
+
+test "unknown commands exit 2 and help exits 0" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Stdio.Capture } {
+        assert haemo_run(["nope"]).code == 2
+        assert haemo_run([]).code == 2
+        let help = haemo_run(["--help"])
+        assert help.code == 0
+        for command in ["init", "generate", "check", "steps"] { assert help.out.contains("  $command ") }
+        assert haemo_run(["--version"]).out.contains("0.1.0")
+    }
+}

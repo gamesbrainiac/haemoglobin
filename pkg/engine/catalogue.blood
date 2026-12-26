@@ -1,0 +1,204 @@
+/// What a suite's step files offer: its World, steps, hooks and parameter types.
+namespace haemo.engine
+
+/// One expression of a step function.
+pub struct StepDefinition {
+    pub kind: AnnotationKind
+    pub expression: Expression
+    pub function: Function
+    /// Whether its parameters suit the expression. If not, that has been reported.
+    pub usable: bool
+}
+
+@derive(Eq, Show)
+pub struct Hook {
+    /// `Before` or `After`.
+    pub kind: AnnotationKind
+    pub tags: TagExpression
+    pub function: Function
+}
+
+/// A function that turns the text of a custom parameter into a value.
+@derive(Eq, Show)
+pub struct ParameterParser {
+    pub name: str
+    pub function: Function
+}
+
+pub struct Catalogue {
+    /// The full name of the World type, or empty if there is none.
+    pub world: str
+    /// The function that builds a World.
+    pub build: Option<Function>
+    pub steps: Vec<StepDefinition>
+    /// In the order they are declared.
+    pub hooks: Vec<Hook>
+    pub parsers: Vec<ParameterParser>
+    pub types: Types
+    pub issues: Vec<Issue>
+}
+
+/// Builds the catalogue of `suite`. Everything that is wrong ends up in its `issues`.
+pub fn build_catalogue(suite: Suite, scanned: Scanned) -> Catalogue {
+    let c = Catalogue {
+        world: "",
+        build: .None,
+        steps: [],
+        hooks: [],
+        parsers: [],
+        types: Types.new(),
+        issues: scanned.issues.clone(),
+    }
+    find_world(mut c, suite, scanned)
+    let sound: Vec<Function> = []
+    for f in scanned.functions {
+        if f.annotations.is_empty() { continue }
+        if f.private {
+            c.issues.push(issue(f.at, "${f.name} must be `pub`, so that generated code can call it"))
+        } else if f.generic {
+            c.issues.push(issue(f.at, "${f.name} cannot have type parameters, because nothing would choose them"))
+        } else {
+            sound.push(f.clone())
+        }
+    }
+    // Expressions can use a parameter type from any file, so those come first.
+    for f in sound { for a in f.annotations { if a.kind == .Param { add_parser(mut c, f, a) } } }
+    for f in sound {
+        if !f.annotations.any({ a => a.kind != .Param }) || !takes_world(mut c, f) { continue }
+        for a in f.annotations {
+            if a.kind == .Param { continue }
+            if a.kind == .Before || a.kind == .After { add_hook(mut c, f, a) } else { add_step(mut c, f, a) }
+        }
+    }
+    c
+}
+
+priv fn find_world(mut c: Catalogue, suite: Suite, scanned: Scanned) {
+    let folder = file_place(suite.steps)
+    if suite.world is .Some(name) {
+        c.world = name.clone()
+    } else if scanned.worlds.len() == 1 {
+        c.world = scanned.worlds[0].name.clone()
+    } else if scanned.worlds.is_empty() {
+        c.issues.push(issue(folder, "there is no World type; set `world` in the settings, or write `/// @world` above the type"))
+        return
+    } else {
+        let names = std.text.join([w.name.clone() for w in scanned.worlds], " and ")
+        c.issues.push(issue(scanned.worlds[1].at, "only one type can be marked @world, but $names are"))
+        return
+    }
+    let wanted = "${c.world}.new"
+    for f in scanned.functions {
+        if f.name != wanted { continue }
+        if f.params.is_empty() && !f.private && (f.returns == c.world || f.returns == "Self") {
+            c.build = .Some(f.clone())
+        } else {
+            c.issues.push(issue(f.at, "each test builds its World with `$wanted`, which must be `pub`, take no arguments and return ${c.world}"))
+        }
+        return
+    }
+    c.issues.push(issue(folder, "the World type ${c.world} needs a function `pub fn $wanted() -> ${c.world}` in this folder"))
+}
+
+/// Whether the first parameter is the World. Reports it if not.
+priv fn takes_world(mut c: Catalogue, f: Function) -> bool {
+    if c.world.is_empty() { return false }
+    if !f.params.is_empty() && f.params[0].passing == .Mutable && f.params[0].type_name == c.world { return true }
+    c.issues.push(issue(f.at, "the first parameter of ${f.name} must be the World: `mut w: ${c.world}`"))
+    false
+}
+
+priv fn add_parser(mut c: Catalogue, f: Function, a: Annotation) {
+    let colon = a.text.find(":") ?? a.text.len()
+    let name = a.text[0..colon].trim().clone()
+    if colon == a.text.len() || name.is_empty() {
+        c.issues.push(issue(a.at, "expected `@param <name>: <pattern> | <pattern>`"))
+        return
+    }
+    if f.params.len() != 1 || f.params[0].type_name != "str" || f.params[0].passing == .Mutable || f.returns.is_empty() {
+        c.issues.push(issue(f.at, "the parser of {$name} must take one text and return the value: `pub fn ${last_part(f.name)}(text: str) -> <Type>`\nit is `${f.signature}`"))
+        return
+    }
+    try { c.types.add(name, split_patterns(a.text[colon + 1..]))? } catch {
+        e => {
+            c.issues.push(issue(a.at, "$e"))
+            return
+        }
+    }
+    c.parsers.push(ParameterParser { name, function: f.clone() })
+}
+
+/// The patterns between the `|`s that are outside of any brackets.
+priv fn split_patterns(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let current = ""
+    let depth: u64 = 0
+    let escaped = false
+    for ch in text.chars() {
+        if !escaped {
+            if ch == '(' || ch == '[' { depth += 1 }
+            if (ch == ')' || ch == ']') && depth > 0 { depth -= 1 }
+            if ch == '|' && depth == 0 {
+                out.push(std.mem.take(mut current).trim().clone())
+                continue
+            }
+        }
+        escaped = ch == '\\' && !escaped
+        std.text.push_char(mut current, ch)
+    }
+    out.push(current.trim().clone())
+    [p.clone() for p in out if !p.is_empty()]
+}
+
+priv fn last_part(name: str) -> str {
+    let parts = name.split(".")
+    parts[parts.len() - 1].clone()
+}
+
+priv fn add_hook(mut c: Catalogue, f: Function, a: Annotation) {
+    if f.params.len() != 1 {
+        c.issues.push(issue(f.at, "the hook ${f.name} can only take the World: `mut w: ${c.world}`"))
+        return
+    }
+    let tags = try { parse_tags(a.text)? } catch {
+        TagError { at, message } => {
+            c.issues.push(issue(Place { path: a.at.path.clone(), line: a.at.line, column: a.at.column + at }, message))
+            return
+        }
+    }
+    c.hooks.push(Hook { kind: a.kind, tags, function: f.clone() })
+}
+
+priv fn add_step(mut c: Catalogue, f: Function, a: Annotation) {
+    if a.text.is_empty() {
+        c.issues.push(issue(a.at, "expected an expression after this annotation"))
+        return
+    }
+    for s in c.steps {
+        if s.expression.source != a.text { continue }
+        c.issues.push(issue(a.at, "two functions have the expression \"${a.text}\":\n  ${where_is(s.function)}\n  ${where_is(f)}"))
+        return
+    }
+    let expression = try { compile(a.text, c.types)? } catch {
+        e => {
+            let at = Place { path: a.at.path.clone(), line: a.at.line, column: a.at.column + e.from }
+            c.issues.push(issue(at, "$e"))
+            return
+        }
+    }
+    let usable = true
+    if parameter_problem(c, f, expression) is .Some(why) {
+        usable = false
+        c.issues.push(issue(f.at, why))
+    }
+    c.steps.push(StepDefinition { kind: a.kind, expression, function: f.clone(), usable })
+}
+
+/// `cart.steps.add (steps/cart.blood:12)`.
+priv fn where_is(f: Function) -> str { "${f.name} (${f.at.short()})" }
+
+/// The parser of the custom type called `name`.
+pub fn Catalogue.parser(c: Catalogue, name: str) -> Option<Function> {
+    for p in c.parsers { if p.name == name { return .Some(p.function.clone()) } }
+    .None
+}

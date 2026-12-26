@@ -1,0 +1,24 @@
+/// `haemo init`.
+namespace haemo.cli
+
+priv fn init() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let p = Project { root: "", package_name: "", suites: [] }
+    if !file_exists("package.blood")? {
+        fail stop("package.blood", "this folder is not a Blood package; run `blood new` first, then `haemo init` in the new folder")
+    }
+    if file_exists(SETTINGS)? { fail stop(SETTINGS, "this project is set up already; nothing was changed") }
+    let name = try { haemo.engine.read_package_name("package.blood", read_file(p, "package.blood")?)? } catch {
+        haemo.engine.Issue { at, message, warning } => fail Stop { issues: [haemo.engine.Issue { at, message, warning }] },
+        Stop { issues } => fail Stop { issues },
+    }
+    for t in templates(name) {
+        if file_exists(t.path)? {
+            say("kept ${t.path}")
+        } else {
+            write_file(p, t.path, t.text)?
+            say("wrote ${t.path}")
+        }
+    }
+    say("\nNext, add the dependency `haemo` to package.blood, and then run:\n  haemo generate\n  blood test")
+    0
+}

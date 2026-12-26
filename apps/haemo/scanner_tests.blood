@@ -1,0 +1,40 @@
+/// Compares our scanner with the compiler, on code that compiles.
+namespace haemo.cli
+
+struct Shown {
+    name: str
+    sig: str
+    doc: str
+}
+
+/// What `blood show` says about each of `names`, in the same order.
+priv fn show_all(names: Vec<str>) -> Vec<Shown> needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad } {
+    let c = std.sys.command("blood")
+    c.args = ["--json", "show", "--docs"]
+    for n in names { c.args.push(n.clone()) }
+    let o = std.sys.Process.run_status(c)?
+    let items = std.json.Cursor.new(o.stdout).field("items")?
+    let out: Vec<Shown> = []
+    for i in 0..names.len() {
+        let x = items.index(i)?
+        out.push(Shown { name: x.field("name")?.as_str()?, sig: x.field("sig")?.as_str()?, doc: x.field("doc")?.as_str()? })
+    }
+    out
+}
+
+test "[step-definitions] Scanner agrees with the compiler" {
+    provide { std.sys.Host } {
+        let p = Project { root: "examples/cart", package_name: "", suites: [] }
+        let scanned = haemo.engine.scan(read_all(p, list_files(p, "steps", ".blood", [])?)?)
+        assert scanned.issues.is_empty()
+        let annotated = [f.clone() for f in scanned.functions if !f.annotations.is_empty()]
+        assert annotated.len() == 14
+        let shown = show_all([f.name.clone() for f in annotated])?
+        for i in 0..annotated.len() {
+            let f = annotated[i].clone()
+            assert shown[i].name == f.name
+            assert shown[i].sig == f.signature
+            for a in f.annotations { assert shown[i].doc.contains(a.text) }
+        }
+    }
+}

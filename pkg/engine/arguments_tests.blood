@@ -1,0 +1,67 @@
+namespace haemo.engine
+
+test "[step-binding] Wrong number of parameters" {
+    let errors = catalogue_errors("/// @when I add {string} costing {int}\npub fn add(mut w: World, name: str) {}\n")
+    assert errors == ["steps/cart.blood:5:8: error: the expression has 2 parameters, but cart.add takes 1 after the World\n  expression: I add {string} costing {int}\n  function:   pub fn add(mut w: World, name: str)"]
+    assert catalogue_errors("/// @when x\npub fn x(mut w: World, n: u64) {}\n").len() == 1
+}
+
+test "[step-binding] Incompatible type" {
+    let errors = catalogue_errors("/// @when I add {string}\npub fn add(mut w: World, n: u64) {}\n")
+    assert errors[0].contains("`n` is u64, but {string} gives str")
+    let floats = catalogue_errors("/// @when I add {float}\npub fn add(mut w: World, n: u64) {}\n")
+    assert floats[0].contains("{float} gives f64 or f32")
+    let custom = catalogue_errors("${COLOURS.replace("c: Colour", "c: str")}")
+    assert custom[0].contains("{colour} gives cart.Colour")
+    assert catalogue_errors("/// @when I add {int}\npub fn add(mut w: World, mut n: u64) {}\n")[0].contains("only the World can be `mut`")
+}
+
+/// The argument written for `{int}` or `{float}`, or the error's message.
+priv fn number_argument(kind: str, type_name: str, text: str) -> str {
+    let b = bind_text("/// @when I add {$kind}\npub fn add(mut w: World, n: $type_name) {}\n", "    When I add $text\n")
+    if b.issues.is_empty() { b.features[0].cases[0].steps[0].arguments[0].clone() } else { errors_of(b)[0].clone() }
+}
+
+test "[step-binding] Integer out of range" {
+    assert number_argument("int", "u8", "300") == "a.feature:3:5: error: 300 does not fit in `n: u8`, which holds 0 to 255"
+    assert number_argument("int", "u64", "-1") == "a.feature:3:5: error: -1 does not fit in `n: u64`, which holds 0 to 18446744073709551615"
+    assert number_argument("int", "i8", "-129").contains("which holds -128 to 127")
+    assert number_argument("int", "u64", "18446744073709551616").contains("does not fit")
+}
+
+test "numbers become literals of the parameter's type" {
+    assert number_argument("int", "u8", "255") == "255"
+    assert number_argument("int", "u8", "-0") == "0"
+    assert number_argument("int", "i8", "-128") == "-128"
+    assert number_argument("int", "u64", "0018446744073709551615") == "18446744073709551615"
+    assert number_argument("float", "f64", ".5") == "0.5"
+    assert number_argument("float", "f64", "-2") == "-2.0"
+    assert number_argument("float", "f32", "+1.5E+3") == "1.5e3"
+    assert number_argument("float", "f32", "1E39").contains("does not fit")
+}
+
+const NOTES: str = "/// @when I note\npub fn note(mut w: World, text: str) {}\n/// @when I list\npub fn list(mut w: World, t: haemo.Table) {}\n/// @when I wait\npub fn wait(mut w: World) {}\n"
+
+test "[step-binding] Doc string parameter" {
+    let b = bind_text(NOTES, "    When I note\n      \"\"\"\n      two $$\n      lines\n      \"\"\"\n")
+    assert b.issues.is_empty()
+    assert b.features[0].cases[0].steps[0].arguments == [r#""two $$\nlines""#]
+}
+
+test "a table becomes a value" {
+    let b = bind_text(NOTES, "    When I list\n      | a | b |\n      | 1 |  |\n")
+    assert b.issues.is_empty()
+    assert b.features[0].cases[0].steps[0].arguments == [r#"haemo.Table.new([["a", "b"], ["1", ""]])"#]
+}
+
+test "[step-binding] Table not expected" {
+    let b = bind_text(NOTES, "    When I wait\n      | a |\n    When I note\n      | a |\n")
+    assert [i.at.short() for i in b.issues] == ["a.feature:4", "a.feature:6"]
+    assert b.issues[0].message.starts_with("this step has a data table, but cart.wait (steps/cart.blood:9) does not end with a haemo.Table parameter")
+}
+
+test "a missing table or doc string is an error at the step" {
+    let b = bind_text(NOTES, "    When I list\n    When I note\n")
+    assert [i.at.short() for i in b.issues] == ["a.feature:3", "a.feature:4"]
+    assert b.issues[0].message.contains("needs a data table") && b.issues[1].message.contains("needs a doc string")
+}

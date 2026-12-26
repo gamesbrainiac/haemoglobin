@@ -1,0 +1,23 @@
+/// What a scenario remembers between its steps, and the hooks.
+namespace cart.steps
+
+pub struct World {
+    pub cart: cart.Cart
+    /// What the last refused change said.
+    pub refusal: Option<str>
+}
+
+pub fn World.new() -> World { World { cart: cart.Cart.new(), refusal: .None } }
+
+/// The file that receipts are printed to, in the in-memory file system.
+const RECEIPT: str = "receipts/last.txt"
+
+/// @before @receipt
+pub fn make_receipt_folder(mut w: World) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("receipts")?
+}
+
+/// @after @receipt
+pub fn remove_receipts(mut w: World) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove_tree("receipts")?
+}

@@ -1,0 +1,157 @@
+#!/bin/sh
+# Builds `haemo`, and uses it on projects in a temporary workspace, with the real `blood test`.
+# Prints the title of each test that passes to stdout, for tools/trace, and problems to stderr.
+#
+# UPDATE_EXPECTED=1 also replaces testdata/projects/outcomes/expected.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-e2e.XXXXXX") || exit 2
+trap 'rm -rf "$work"' EXIT
+haemo=$work/bin/haemo
+ws=$work/ws
+mkdir -p "$work/bin" "$ws/pkg"
+
+stop() {
+    echo "e2e-test: $1" >&2
+    exit 1
+}
+(cd "$root" && blood build haemo.cli.main -o "$haemo") > "$work/build.txt" 2>&1 || { cat "$work/build.txt" >&2; stop "cannot build haemo"; }
+
+# The library has its own tests, which are run elsewhere.
+cp -R "$root/pkg/haemo" "$ws/pkg/haemo" && rm -f "$ws"/pkg/haemo/*_tests.blood
+cp -R "$root/examples/cart" "$ws/cart" && rm -rf "$ws/cart/haemo_gen"
+cp -R "$root/testdata/projects/outcomes" "$ws/outcomes" && rm -rf "$ws/outcomes/expected"
+(cd "$ws" && blood new fresh) > /dev/null || stop "cannot create a new project"
+toolchain=$(sed -n 's/^[[:space:]]*toolchain:.*/&/p' "$root/workspace.blood")
+printf 'Workspace {\n%s\n    members: ["pkg/haemo", "cart", "outcomes", "fresh"]\n}\n' "$toolchain" > "$ws/workspace.blood"
+
+failures=0
+# expect TITLE CONDITION...: prints the title if the condition holds.
+expect() {
+    title=$1
+    shift
+    if "$@"; then
+        echo "$title"
+    else
+        printf 'failed: %s\n' "$title" >&2
+        failures=$((failures + 1))
+    fi
+}
+# in_project NAME ARGS...: runs haemo in a project. Its messages go to NAME.out and NAME.err.
+in_project() {
+    name=$1
+    shift
+    (cd "$ws/$name" && "$haemo" "$@") > "$work/$name.out" 2> "$work/$name.err"
+}
+# run_tests FILE ARGS...: saves the JSON of `blood test` in FILE.
+run_tests() {
+    file=$work/$1
+    shift
+    (cd "$ws" && blood --json test "$@") > "$file" 2>/dev/null
+}
+# result FILE TITLE: prints a test's result (Complete, Failed, Skipped or Missing), then its detail.
+result() {
+    node -e '
+        const [file, title] = process.argv.slice(1)
+        const d = JSON.parse(require("fs").readFileSync(file, "utf8"))
+        const run = d.choices.find((c) => c.name.endsWith("." + title))
+        const left_out = d.exclusions.find((c) => c.name.endsWith("." + title))
+        if (run) console.log(run.observation.stop + "\n" + run.observation.detail)
+        else if (left_out) console.log("Skipped\n" + left_out.why)
+        else console.log("Missing")
+    ' "$work/$1" "$2"
+}
+# has FILE TITLE TEXT...: whether the result holds every text.
+has() {
+    got=$(result "$1" "$2")
+    shift 2
+    for text in "$@"; do
+        case $got in *"$text"*) ;; *) printf 'wanted: %s\ngot: %s\n' "$text" "$got" >&2; return 1 ;; esac
+    done
+}
+# all_passed FILE NAMESPACE COUNT: whether that many tests ran there, and all of them passed.
+all_passed() {
+    node -e '
+        const [file, space, count] = process.argv.slice(1)
+        const d = JSON.parse(require("fs").readFileSync(file, "utf8"))
+        const ran = d.choices.filter((c) => c.name.startsWith(space + "."))
+        const bad = ran.filter((c) => c.observation.stop !== "Complete")
+        if (d.refusals.length || bad.length || ran.length !== Number(count)) {
+            console.error(ran.length + " ran", JSON.stringify(bad), JSON.stringify(d.refusals))
+            process.exit(1)
+        }
+    ' "$work/$1" "$2" "$3"
+}
+log_is() { [ "$(cat "$ws/logs/$1.txt" 2>/dev/null)" = "$2" ]; }
+
+# Each project is generated, and then all of them are tested in one go.
+in_project cart generate || { cat "$work/cart.err" >&2; stop "cannot generate the cart project"; }
+in_project outcomes generate || { cat "$work/outcomes.err" >&2; stop "cannot generate the outcomes project"; }
+if [ "${UPDATE_EXPECTED:-}" = 1 ]; then
+    cp "$ws/outcomes/haemo_gen/deep/outcome-list_tests.blood" "$root/testdata/projects/outcomes/expected/deep/outcome-list_tests.blood.txt"
+fi
+in_project fresh init || { cat "$work/fresh.err" >&2; stop "cannot set up the new project"; }
+sed -i.bak 's/^Package {/Package {\
+    deps: [Dep { name: "haemo" }]/' "$ws/fresh/package.blood"
+in_project fresh generate || { cat "$work/fresh.err" >&2; stop "cannot generate the new project"; }
+run_tests all.json
+
+expect "[test-generation] Generated tests run" all_passed all.json cart.haemo_gen 8
+expect "[project-config] New project runs at once" all_passed all.json fresh.haemo_gen 1
+
+special='Outcomes > "Quotes", \back\slashes, $dollars ${and} émojis 😀'
+expect "[test-generation] Special characters" has all.json "$special" Complete
+
+at='"at":"features/deep/outcome-list.feature'
+after_on_failure() { has all.json "Outcomes > After hooks run" Failed "$at:5\"" && log_is after "first,second,quiet_after"; }
+expect "[test-generation] After hooks run on failure" after_on_failure
+not_shared() { has all.json "Outcomes > One item" Complete && has all.json "Outcomes > One more item" Complete; }
+expect "[test-generation] State is not shared" not_shared
+failing_before() {
+    # The step that would name the log never runs, but the @after hook that writes it does.
+    has all.json "Outcomes > Before fails" Failed '"phase":"before"' outcomes.steps.bad_before 'why: before' &&
+        [ -f "$ws/logs/unnamed.txt" ] && [ ! -e "$ws/logs/never.txt" ]
+}
+expect "[test-generation] Failing before hook" failing_before
+failing_after() {
+    has all.json "Outcomes > After fails" Failed '"phase":"after"' outcomes.steps.bad_after 'why: after' &&
+        log_is bad_after "first,second,done,quiet_after,bad_after"
+}
+expect "[test-generation] Failing after hook" failing_after
+step_wins() {
+    has all.json "Outcomes > Both fail" Failed '"phase":"step"' "$at:28\"" && log_is both "first,second,quiet_after,bad_after"
+}
+expect "[test-generation] Step failure wins" step_wins
+expect "[test-generation] Mismatch names the step" has all.json "Outcomes > Both fail" "haemo:v1:{" "$at:28\"" "wanted 4, got 0"
+expect "[test-generation] Step with its own error type" has all.json "Outcomes > Own error" Failed "no/such/file: No such file"
+several_types() {
+    for row in "broken #1" "other #2"; do
+        has all.json "Outcomes > Several errors $row" Failed "outcomes.steps.Broken or outcomes.steps.Other" || return 1
+    done
+    has all.json "Outcomes > Several errors mismatch #3" "wanted true, got false"
+}
+expect "[test-generation] Step with several error types" several_types
+skipped() {
+    has all.json "Outcomes > Skipped" Skipped "tagged @skip" && has all.json "Checkout > Paying by card" Skipped "tagged @wip"
+}
+expect "[test-generation] Skipped case" skipped
+
+run_tests smoke.json outcomes --tag smoke
+by_tag() { has smoke.json "Outcomes > Tagged" Complete && has smoke.json "Outcomes > One item" Missing; }
+expect "[test-generation] Filter by tag" by_tag
+
+# Rename a step, so that the generated files no longer compile. Paste in the suggested one as well.
+sed -i.bak 's/fn empty_cart/fn start_with_nothing/' "$ws/cart/steps/cart.blood"
+rm "$ws/cart/steps/cart.blood.bak"
+sed -n '/^\/\/\/ @when/,/^}/p' "$work/cart.err" >> "$ws/cart/steps/cart.blood"
+repaired() {
+    run_tests stale.json cart
+    grep -q '"passed":0' "$work/stale.json" && grep -q empty_cart "$work/stale.json" || return 1
+    in_project cart generate && [ ! -s "$work/cart.err" ] || { cat "$work/cart.err" >&2; return 1; }
+    run_tests repaired.json cart && all_passed repaired.json cart.haemo_gen 8
+}
+expect "[test-generation] Repairing a stale file" repaired
+pasted() { grep -q 'cart.steps.i_pay_with(mut w, "Visa")' "$ws/cart/haemo_gen/checkout_tests.blood"; }
+expect "a suggested function compiles when it is pasted in" pasted
+
+[ "$failures" -eq 0 ]

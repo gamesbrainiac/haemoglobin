@@ -1,0 +1,50 @@
+namespace haemo.engine
+
+/// The text of a literal, read back by Blood's rules.
+priv fn unquote_literal(source: str) -> str {
+    let c = Cursor { path: "", chars: code_points(source), at: 1, line: 1, column: 1 }
+    let out = ""
+    while c.at + 1 < c.chars.len() {
+        let x = c.peek(0)
+        if x == '$' {
+            std.text.push_char(mut out, '$')
+            assert c.peek(1) == '$'
+            c.skip(2)
+        } else if x == '\\' && c.peek(1) == 'u' {
+            c.skip(3)
+            let n: u32 = 0
+            while c.peek(0) != '}' {
+                let d = c.peek(0)
+                n = n * 16 + (if d <= '9' { d - 48 } else { d - 87 })
+                c.step()
+            }
+            c.step()
+            std.text.push_char(mut out, std.text.Char(n))
+        } else if x == '\\' {
+            let e = c.peek(1)
+            out.push(if e == 'n' { "\n" } else if e == 'r' { "\r" } else if e == 't' { "\t" } else if e == '"' { "\"" } else { "\\" })
+            c.skip(2)
+        } else {
+            assert x != '"' && x >= 32
+            std.text.push_char(mut out, x)
+            c.step()
+        }
+    }
+    out
+}
+
+test "quoted text reads back unchanged" (seed: u64, mut t: std.Tape) {
+    let awkward = code_points("\"\\$${}\n\r\t\u{0}\u{1b}\u{7f}\u{200b}\u{202e}\u{feff}é£٣😀ab'/")
+    let text = ""
+    for _ in 0..t.pick(24) { std.text.push_char(mut text, awkward[t.pick(awkward.len())]) }
+    assert unquote_literal(quote(text)) == text
+}
+
+test "quoted text is plain source" {
+    assert quote("a \"b\" \\ $$5\n\u{1}é") == r#""a \"b\" \\ $$5\n\u{1}é""#
+}
+
+test "names are made into identifiers" {
+    assert identifier("shopping cart-2é") == "shopping_cart_2_"
+    assert identifier("2nd") == "_2nd" && identifier("") == "_"
+}

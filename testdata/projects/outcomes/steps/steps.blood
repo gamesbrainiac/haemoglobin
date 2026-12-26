@@ -1,0 +1,79 @@
+/// Steps that fail in every way a step can. The hook declared first runs last, and writes down what
+/// the case did.
+namespace outcomes.steps
+
+/// @world
+pub struct World {
+    pub name: str
+    pub log: Vec<str>
+    pub items: u64
+}
+
+pub fn World.new() -> World { World { name: "unnamed", log: [], items: 0 } }
+
+@derive(Show)
+pub struct Broken { pub why: str }
+
+@derive(Show)
+pub enum Other { Lost, Found { at: u64 } }
+
+/// @after
+pub fn write_log(mut w: World) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("logs")?
+    std.sys.write_text("logs/${w.name}.txt", std.text.join(w.log, ","))?
+}
+
+/// @after @bad_after
+pub fn bad_after(mut w: World) fails { Broken } {
+    w.log.push("bad_after")
+    fail Broken { why: "after" }
+}
+
+/// @after
+pub fn quiet_after(mut w: World) { w.log.push("quiet_after") }
+
+/// @before
+pub fn first(mut w: World) { w.log.push("first") }
+
+/// @before @bad_before
+pub fn bad_before(mut w: World) fails { Broken } { fail Broken { why: "before" } }
+
+/// @before
+pub fn second(mut w: World) { w.log.push("second") }
+
+/// @given case {word}
+pub fn name_case(mut w: World, move name: str) { w.name = move name }
+
+/// @step I log {word}
+pub fn log(mut w: World, text: str) { w.log.push(text.clone()) }
+
+/// @when I add an item
+pub fn add(mut w: World) { w.items += 1 }
+
+/// @then there is/are {int} item(s)
+pub fn count_items(mut w: World, want: u64) fails { haemo.Mismatch } { haemo.equal("items", w.items, want)? }
+
+/// @step it checks {int} or reads a file
+pub fn check_or_read(mut w: World, n: i32) needs { std.sys.Fs } fails { haemo.Mismatch, std.sys.IoError } {
+    haemo.equal("n", n, 1)?
+    let _ = std.sys.Fs.read("no/such/file")?
+}
+
+/// @step it breaks as {word}
+pub fn break_as(mut w: World, how: str) fails { haemo.Mismatch, Broken, Other } {
+    if how == "broken" { fail Broken { why: "step" } }
+    if how == "other" { fail Other.Found { at: 3 } }
+    haemo.is_true(how, false)?
+}
+
+/// @then the text {string} has {int} characters
+pub fn text_length(mut w: World, text: str, want: u64) fails { haemo.Mismatch } {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    haemo.equal("characters", n, want)?
+}
+
+/// @then the numbers are {int}, {int}, {float} and {float}
+pub fn numbers(mut w: World, a: i8, b: u64, c: f32, d: f64) fails { haemo.Mismatch } {
+    haemo.equal("numbers", "$a $b $c $d", "-128 18446744073709551615 1500.0 0.5")?
+}

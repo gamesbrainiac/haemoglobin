@@ -1,0 +1,55 @@
+/// Compares the planned files of every suite with those on disk.
+namespace haemo.cli
+
+/// What would have to change on disk. Paths are relative to the project.
+pub struct Changes {
+    pub planned: u64
+    /// Files to write, and whether each one exists already.
+    pub writes: Vec<Write>
+    /// Files that we generated and that no feature needs any more.
+    pub orphans: Vec<str>
+    pub warnings: Vec<haemo.engine.Issue>
+}
+
+pub struct Write {
+    pub path: str
+    pub text: str
+    pub exists: bool
+}
+
+/// Works out the changes for every suite of `p`. It stops if there is an error in any of them, or if
+/// a file that we did not write is in the way.
+pub fn find_changes(p: Project) -> Changes needs { std.sys.Fs } fails { Stop } {
+    let out = Changes { planned: 0, writes: [], orphans: [], warnings: [] }
+    let errors: Vec<haemo.engine.Issue> = []
+    let failed = false
+    for s in p.suites {
+        let made = plan(p, s)?
+        failed = failed || haemo.engine.has_errors(made.issues)
+        for i in made.issues {
+            errors.push(i.clone())
+            out.warnings.push(i.clone())
+        }
+        let wanted: Vec<str> = []
+        for f in made.files {
+            wanted.push(f.path.clone())
+            out.planned += 1
+            let exists = file_exists(p.path(f.path))?
+            if exists {
+                let old = read_file(p, f.path)?
+                if old == f.text { continue }
+                if !haemo.engine.is_generated(old) {
+                    failed = true
+                    errors.push(stop(f.path, "this file is in the way: haemo did not write it, so it will not replace it").issues[0].clone())
+                    continue
+                }
+            }
+            out.writes.push(Write { path: f.path.clone(), text: f.text.clone(), exists })
+        }
+        for path in list_files(p, s.generated, "_tests.blood", [])? {
+            if !wanted.contains(path) && haemo.engine.is_generated(read_file(p, path)?) { out.orphans.push(path.clone()) }
+        }
+    }
+    if failed { fail Stop { issues: errors } }
+    out
+}

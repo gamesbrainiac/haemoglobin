@@ -356,9 +356,11 @@ Log:
 - 2026-12-26T16:25:13Z orchestrator: done
 
 ### P2G-101 Check the open questions for generated code on Blood 0.0.23: several `@tag`…
-status: ready
+status: done
+agent: opus-1
 depends: P1F-601
 group: phase-2-generation
+updated: 2026-12-26T16:47:29Z
 x-model: sonnet
 x-openspec: phase-2-generation#1.1
 
@@ -366,10 +368,16 @@ Check the open questions for generated code on Blood 0.0.23: several `@tag` attr
 
 verify: each answer has a runnable snippet
 
+Log:
+- 2026-12-26T16:47:28Z opus-1: claimed
+- 2026-12-26T16:47:29Z opus-1: done
+
 ### P2G-102 Scaffold `apps/haemo`
-status: ready
+status: done
+agent: opus-1
 depends: P1F-601
 group: phase-2-generation
+updated: 2026-12-26T17:00:25Z
 x-model: sonnet
 x-openspec: phase-2-generation#1.2
 
@@ -377,10 +385,16 @@ Scaffold `apps/haemo` (package `haemo.cli`) with subcommand parsing through `std
 
 verify: `haemo --help` lists the commands and an unknown one exits 2
 
+Log:
+- 2026-12-26T16:47:29Z opus-1: claimed
+- 2026-12-26T17:00:25Z opus-1: done
+
 ### P2G-103 Parse and check `haemo.toml` in the engine using Blood's `toml` package
-status: ready
+status: done
+agent: opus-1
 depends: P1F-601
 group: phase-2-generation
+updated: 2026-12-26T17:00:25Z
 x-model: sonnet
 x-openspec: phase-2-generation#1.3
 
@@ -388,10 +402,16 @@ Parse and check `haemo.toml` in the engine using Blood's `toml` package. Cover "
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T16:47:29Z opus-1: claimed
+- 2026-12-26T17:00:25Z opus-1: done
+
 ### P2G-104 Load a project: find the settings, list feature and step files in a stable…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-102, P2G-103
 group: phase-2-generation
+updated: 2026-12-26T17:00:26Z
 x-model: sonnet
 x-openspec: phase-2-generation#1.4
 
@@ -399,10 +419,16 @@ Load a project: find the settings, list feature and step files in a stable order
 
 verify: unit tests cover missing folders and nested features
 
+Log:
+- 2026-12-26T17:00:26Z opus-1: claimed
+- 2026-12-26T17:00:26Z opus-1: done
+
 ### P2G-201 Write the source scanner: namespaces, doc comments and function signatures…
-status: ready
+status: done
+agent: opus-1
 depends: P1F-601
 group: phase-2-generation
+updated: 2026-12-26T16:51:31Z
 x-model: opus
 x-openspec: phase-2-generation#2.1
 
@@ -410,10 +436,16 @@ Write the source scanner: namespaces, doc comments and function signatures, skip
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T16:47:29Z opus-1: claimed
+- 2026-12-26T16:51:31Z opus-1: done
+
 ### P2G-202 Write the tag expression parser and evaluator in its own file
-status: ready
+status: done
+agent: opus-1
 depends: P1F-601
 group: phase-2-generation
+updated: 2026-12-26T16:51:31Z
 x-model: sonnet
 x-openspec: phase-2-generation#2.2
 
@@ -421,10 +453,16 @@ Write the tag expression parser and evaluator in its own file
 
 verify: "Invalid tag expression" and unit tests for precedence pass
 
+Log:
+- 2026-12-26T16:47:29Z opus-1: claimed
+- 2026-12-26T16:51:31Z opus-1: done
+
 ### P2G-203 Build the catalogue of steps, hooks, parameter types and the World
-status: ready
+status: done
+agent: opus-1
 depends: P2G-201, P2G-202
 group: phase-2-generation
+updated: 2026-12-26T17:00:26Z
 x-model: sonnet
 x-openspec: phase-2-generation#2.3
 
@@ -432,10 +470,16 @@ Build the catalogue of steps, hooks, parameter types and the World. Cover the re
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T16:51:32Z opus-1: claimed
+- 2026-12-26T17:00:26Z opus-1: done
+
 ### P2G-301 Write `examples/cart`: a small cart library, a World, steps, one hook of each…
-status: ready
+status: done
+agent: opus-1
 depends: P1F-601
 group: phase-2-generation
+updated: 2026-12-26T17:00:26Z
 x-model: haiku
 x-openspec: phase-2-generation#3.1
 
@@ -443,10 +487,16 @@ Write `examples/cart`: a small cart library, a World, steps, one hook of each ki
 
 verify: its library and steps pass `blood check`
 
+Log:
+- 2026-12-26T16:54:09Z opus-1: claimed
+- 2026-12-26T17:00:26Z opus-1: done
+
 ### P2G-302 Write the expected generated file for one cart feature by hand, following the…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-301
 group: phase-2-generation
+updated: 2026-12-26T17:00:26Z
 x-model: sonnet
 x-openspec: phase-2-generation#3.2
 
@@ -454,10 +504,16 @@ Write the expected generated file for one cart feature by hand, following the sh
 
 verify: it compiles, and `blood --json test` gives the expected result for each case
 
+Log:
+- 2026-12-26T17:00:26Z opus-1: claimed
+- 2026-12-26T17:00:26Z opus-1: done
+
 ### P2G-401 Bind cases to the catalogue
-status: ready
+status: done
+agent: opus-1
 depends: P2G-203
 group: phase-2-generation
+updated: 2026-12-26T17:00:27Z
 x-model: opus
 x-openspec: phase-2-generation#4.1
 
@@ -465,10 +521,16 @@ Bind cases to the catalogue. Cover "One function per step" and "Custom parser is
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:26Z opus-1: claimed
+- 2026-12-26T17:00:27Z opus-1: done
+
 ### P2G-402 Check arguments against parameters
-status: ready
+status: done
+agent: opus-1
 depends: P2G-401
 group: phase-2-generation
+updated: 2026-12-26T17:00:27Z
 x-model: sonnet
 x-openspec: phase-2-generation#4.2
 
@@ -476,10 +538,16 @@ Check arguments against parameters. Cover "Argument checking"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:27Z opus-1: claimed
+- 2026-12-26T17:00:27Z opus-1: done
+
 ### P2G-403 Suggest functions for missing steps, in their own file
-status: ready
+status: done
+agent: opus-1
 depends: P2G-401
 group: phase-2-generation
+updated: 2026-12-26T17:00:27Z
 x-model: sonnet
 x-openspec: phase-2-generation#4.3
 
@@ -487,10 +555,16 @@ Suggest functions for missing steps, in their own file. Cover "Missing steps"
 
 verify: those tests pass, and a suggested function compiles when pasted into the example
 
+Log:
+- 2026-12-26T17:00:27Z opus-1: claimed
+- 2026-12-26T17:00:27Z opus-1: done
+
 ### P2G-501 Write the Blood source printer: string escaping, literals, identifiers, titles…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-101
 group: phase-2-generation
+updated: 2026-12-26T17:00:26Z
 x-model: sonnet
 x-openspec: phase-2-generation#5.1
 
@@ -498,10 +572,16 @@ Write the Blood source printer: string escaping, literals, identifiers, titles a
 
 verify: those tests pass, and a property test confirms that escaped text reads back unchanged
 
+Log:
+- 2026-12-26T16:51:32Z opus-1: claimed
+- 2026-12-26T17:00:26Z opus-1: done
+
 ### P2G-502 Generate the case function and test for each case: World, layers, steps, error…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-302, P2G-402, P2G-501
 group: phase-2-generation
+updated: 2026-12-26T17:00:27Z
 x-model: opus
 x-openspec: phase-2-generation#5.2
 
@@ -509,10 +589,16 @@ Generate the case function and test for each case: World, layers, steps, error a
 
 verify: golden files match and the output compiles
 
+Log:
+- 2026-12-26T17:00:27Z opus-1: claimed
+- 2026-12-26T17:00:27Z opus-1: done
+
 ### P2G-503 Generate hooks
-status: ready
+status: done
+agent: opus-1
 depends: P2G-502
 group: phase-2-generation
+updated: 2026-12-26T17:00:28Z
 x-model: opus
 x-openspec: phase-2-generation#5.3
 
@@ -520,10 +606,16 @@ Generate hooks. Cover "Running order and cleanup"
 
 verify: those tests pass when run by `blood test`
 
+Log:
+- 2026-12-26T17:00:27Z opus-1: claimed
+- 2026-12-26T17:00:28Z opus-1: done
+
 ### P2G-504 Map tags and reserved tags in their own file
-status: ready
+status: done
+agent: opus-1
 depends: P2G-502
 group: phase-2-generation
+updated: 2026-12-26T17:00:28Z
 x-model: sonnet
 x-openspec: phase-2-generation#5.4
 
@@ -531,10 +623,16 @@ Map tags and reserved tags in their own file. Cover "Tags"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:28Z opus-1: claimed
+- 2026-12-26T17:00:28Z opus-1: done
+
 ### P2G-601 Add `haemo generate`, with the generated-file marker and removal of orphaned…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-104, P2G-503, P2G-504
 group: phase-2-generation
+updated: 2026-12-26T17:00:28Z
 x-model: sonnet
 x-openspec: phase-2-generation#6.1
 
@@ -542,10 +640,16 @@ Add `haemo generate`, with the generated-file marker and removal of orphaned fil
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:28Z opus-1: claimed
+- 2026-12-26T17:00:28Z opus-1: done
+
 ### P2G-602 Add `haemo check`
-status: ready
+status: done
+agent: opus-1
 depends: P2G-601
 group: phase-2-generation
+updated: 2026-12-26T17:00:28Z
 x-model: sonnet
 x-openspec: phase-2-generation#6.2
 
@@ -553,10 +657,16 @@ Add `haemo check`. Cover "Staleness check"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:28Z opus-1: claimed
+- 2026-12-26T17:00:28Z opus-1: done
+
 ### P2G-603 Add `haemo steps` with `--unused`
-status: ready
+status: done
+agent: opus-1
 depends: P2G-104, P2G-401
 group: phase-2-generation
+updated: 2026-12-26T17:00:28Z
 x-model: sonnet
 x-openspec: phase-2-generation#6.3
 
@@ -564,10 +674,16 @@ Add `haemo steps` with `--unused`. Cover "Step listing"
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:28Z opus-1: claimed
+- 2026-12-26T17:00:28Z opus-1: done
+
 ### P2G-604 Add `haemo init` and its templates
-status: ready
+status: done
+agent: opus-1
 depends: P2G-104, P2G-301
 group: phase-2-generation
+updated: 2026-12-26T17:00:29Z
 x-model: haiku
 x-openspec: phase-2-generation#6.4
 
@@ -575,16 +691,26 @@ Add `haemo init` and its templates. Cover "Project setup", apart from running th
 
 verify: those tests pass
 
+Log:
+- 2026-12-26T17:00:29Z opus-1: claimed
+- 2026-12-26T17:00:29Z opus-1: done
+
 ### P2G-701 Test end to end: generate and run `examples/cart` and a new `haemo init`…
-status: ready
+status: done
+agent: opus-1
 depends: P2G-403, P2G-601, P2G-602, P2G-603, P2G-604
 group: phase-2-generation
+updated: 2026-12-26T17:00:29Z
 x-model: sonnet
 x-openspec: phase-2-generation#7.1
 
 Test end to end: generate and run `examples/cart` and a new `haemo init` project, and compare the scanner with `blood show`. Cover "New project runs at once" and "Scanner agrees with the compiler". Add `haemo check` on the example to `scripts/verify`
 
 verify: `scripts/verify` exits 0 with trace set to this change
+
+Log:
+- 2026-12-26T17:00:29Z opus-1: claimed
+- 2026-12-26T17:00:29Z opus-1: done
 
 ### P3R-101 Record real `blood --json test` output as fixtures: pass, step failure, hook…
 status: ready
