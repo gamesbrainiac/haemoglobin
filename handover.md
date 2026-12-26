@@ -4,10 +4,9 @@ Phase 1 (`phase-1-foundation`) is finished. Next is phase 2, `phase-2-generation
 
 ## Where things stand
 
-- `./scripts/verify` passes. It covers every phase 1 scenario, and all 20 phase 1 tasks
-  are done on the board.
-- Nothing is committed. The repository was initialised with `git init`, and every file is untracked.
-- Phase 1 is not archived in OpenSpec, so its specs are still under `openspec/changes/`.
+- Phase 1 is committed on `main`, and archived in `openspec/changes/archive/`. Its scenarios are now
+  in `openspec/specs/`. There is no Git remote.
+- `VERIFY_CHANGES="" ./scripts/verify`, which checks the main specs only, passes.
 - Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
 
 ## Start here
@@ -15,15 +14,15 @@ Phase 1 (`phase-1-foundation`) is finished. Next is phase 2, `phase-2-generation
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 export BOARDY_FILE="$PWD/haemoglobin.board.md" BOARDY_AGENT=<your id>
-./scripts/verify
+VERIFY_CHANGES="" ./scripts/verify
 boardy next --claim --group phase-2-generation
 ```
 
-1. Ask the user whether to commit phase 1 and archive it (`openspec-archive-change`).
-2. By default `scripts/verify` checks the first `phase-*` change that is not archived. Until phase 1
-   is archived, run `./scripts/verify phase-1-foundation phase-2-generation`.
-3. While a phase is in progress, the last step (`trace`) fails and lists the scenarios still without
-   a test. Every step before it must pass.
+1. By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not
+   archived, which is now phase 2. Its last step (`trace`) fails and lists the scenarios still
+   without a test until the phase is finished. Every step before it must pass.
+2. `openspec archive` writes a placeholder Purpose in each new spec, and `scripts/verify` refuses it.
+   Write a real one after archiving a phase.
 
 ## What phase 2 builds on
 
