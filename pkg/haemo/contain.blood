@@ -1,0 +1,63 @@
+/// Containment, emptiness, options and floats.
+namespace haemo
+
+/// Fails unless the text `got` contains `part`.
+pub fn contains_text(what: str, got: str, part: str) fails { Mismatch } {
+    if got.contains(part) { return }
+    fail Mismatch { what: what.clone(), want: "text containing \"$part\"", got: "\"$got\"" }
+}
+
+/// Fails unless some item of `got` equals `item`.
+pub fn contains<T: std.Eq + std.Show>(what: str, got: Vec<T>, item: T) fails { Mismatch } {
+    for x in got {
+        if x == item { return }
+    }
+    fail Mismatch { what: what.clone(), want: "a list containing $item", got: std.text.show(got) }
+}
+
+/// Fails unless the list `got` has no items.
+pub fn empty<T: std.Show>(what: str, got: Vec<T>) fails { Mismatch } {
+    if got.is_empty() { return }
+    fail Mismatch { what: what.clone(), want: "an empty list", got: std.text.show(got) }
+}
+
+/// Fails if the list `got` has no items.
+pub fn not_empty<T: std.Show>(what: str, got: Vec<T>) fails { Mismatch } {
+    if !got.is_empty() { return }
+    fail Mismatch { what: what.clone(), want: "a list with items", got: std.text.show(got) }
+}
+
+/// Fails unless the text `got` is empty.
+pub fn empty_text(what: str, got: str) fails { Mismatch } {
+    if got.is_empty() { return }
+    fail Mismatch { what: what.clone(), want: "empty text", got: "\"$got\"" }
+}
+
+/// Fails if the text `got` is empty.
+pub fn not_empty_text(what: str, got: str) fails { Mismatch } {
+    if !got.is_empty() { return }
+    fail Mismatch { what: what.clone(), want: "text that is not empty", got: "\"\"" }
+}
+
+/// Returns the value inside `got`, or fails if there is none.
+pub fn some<T>(what: str, move got: Option<T>) -> T fails { Mismatch } {
+    match move got {
+        .Some(value) => value,
+        .None => fail Mismatch { what: what.clone(), want: "a value", got: "None" },
+    }
+}
+
+/// Fails unless `got` is `.None`.
+pub fn none<T: std.Show>(what: str, got: Option<T>) fails { Mismatch } {
+    if got is .Some(value) {
+        fail Mismatch { what: what.clone(), want: "None", got: std.text.show(value) }
+    }
+}
+
+/// Fails unless `got` and `want` differ by at most `tolerance`. NaN is close to nothing.
+pub fn close(what: str, got: f64, want: f64, tolerance: f64) fails { Mismatch } {
+    let gap = if got > want { got - want } else { want - got }
+    // `got == want` is for infinities, whose difference is NaN.
+    if got == want || gap <= tolerance { return }
+    fail Mismatch { what: what.clone(), want: "$want within $tolerance", got: std.text.show(got) }
+}

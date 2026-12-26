@@ -1,0 +1,35 @@
+namespace haemo
+
+test "[matchers] Rows keyed by header" {
+    let records = Table.new([["name", "price"], ["tea", "3"]]).records()?
+    assert records.len() == 1
+    assert records[0].get("price")? == "3"
+}
+
+test "[matchers] Unknown column" {
+    let records = Table.new([["name", "price"], ["tea", "3"]]).records()?
+    let .Err(e) = (try records[0].get("size")) else { std.test.fail_msg("get passed"); return }
+    assert "$e" == "the table has no column \"size\"; it has: name, price"
+}
+
+test "[matchers] Duplicate header" {
+    let r = try Table.new([["price", "name", "price"], ["1", "tea", "2"]]).records()
+    let .Err(e) = r else { std.test.fail_msg("records passed"); return }
+    assert "$e" == "the table names the column \"price\" twice"
+}
+
+test "[matchers] Key and value table with the wrong width" {
+    let .Err(e) = (try Table.new([["a", "b", "c"]]).pairs()) else { std.test.fail_msg("pairs passed"); return }
+    assert "$e" == "a key and value table needs 2 columns, but this one has 3"
+}
+
+test "raw rows, pairs, and empty or uneven tables" {
+    let t = Table.new([["name", "Ada"], ["role", "admin"]])
+    assert t.rows().len() == 2 && t.rows()[1][0] == "role"
+    let pairs = t.pairs()?
+    assert pairs.len() == 2 && pairs[1].1 == "admin"
+    assert Table.new([]).records()?.is_empty()
+    assert Table.new([]).pairs()?.is_empty()
+    let .Err(e) = (try Table.new([["a", "b"], ["1"]]).records()) else { std.test.fail_msg("records passed"); return }
+    assert "$e" == "row 2 of the table has 1 cells, but the first row has 2"
+}

@@ -1,0 +1,20 @@
+namespace haemo
+
+test "[matchers] Multi-line text differs on one line" {
+    let r = try haemo.equal("body", "one\nTWO\nthree", "one\ntwo\nthree")
+    let .Err(e) = r else { std.test.fail_msg("equal passed"); return }
+    assert e.diff == "  one\n- two\n+ TWO\n  three"
+    assert "$e".contains("- two\n+ TWO")
+}
+
+test "a single-line mismatch has no difference" {
+    let .Err(e) = (try haemo.equal("name", "a", "b")) else { std.test.fail_msg("equal passed"); return }
+    assert e.diff == ""
+}
+
+test "added and missing lines" {
+    assert line_diff("a\nb", "a\nx\nb") == "  a\n+ x\n  b"
+    assert line_diff("a\nx\nb", "a\nb") == "  a\n- x\n  b"
+    assert line_diff("a", "b\nc") == "- a\n+ b\n+ c"
+    assert line_diff("a\n", "a") == "  a\n- "
+}

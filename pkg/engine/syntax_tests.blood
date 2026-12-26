@@ -1,0 +1,49 @@
+namespace haemo.engine
+
+/// A short form of a tree: `(..)` optional, `{..}` parameter, `[a|b]` alternation.
+priv fn sketch(n: Node) -> str {
+    let inner = [sketch(x) for x in n.nodes]
+    match n.kind {
+        .Text => "'${n.text}'",
+        .Optional => "(${std.text.join(inner, " ")})",
+        .Parameter => "{${std.text.join(inner, " ")}}",
+        .Alternation => "[${std.text.join(inner, "|")}]",
+        _ => std.text.join(inner, " "),
+    }
+}
+
+test "[step-expressions] Unbalanced brace" {
+    let .Err(e) = (try parse_expression("I have {int items")) else { std.test.fail_msg("parsed"); return }
+    assert e.from == 7
+    assert e.message() == r"This Cucumber Expression has a problem at column 8:
+
+I have {int items
+       ^
+The '{' does not have a matching '}'.
+If you did not intend to use a parameter you can use '\{' to escape the a parameter"
+}
+
+test "optional text, alternatives, parameters and escapes parse" {
+    assert sketch(parse_expression("item(s)")?) == "'item' ('s')"
+    assert sketch(parse_expression("add/remove it")?) == "['add'|'remove'] ' ' 'it'"
+    assert sketch(parse_expression("{int}st/nd")?) == "{'int'} ['st'|'nd']"
+    assert sketch(parse_expression("{}")?) == "{}"
+    assert sketch(parse_expression(r"a \{b\} c\/d \(e")?) == "'a' ' ' '{b}' ' ' 'c/d' ' ' '(e'"
+    assert sketch(parse_expression("rat(s)/mouse")?) == "['rat' ('s')|'mouse']"
+}
+
+test "a stray closer is text" {
+    assert sketch(parse_expression("a) b}")?) == "'a' ')' ' ' 'b' '}'"
+}
+
+test "positions count code points" {
+    let n = parse_expression("😀 {int}")?
+    assert n.nodes[2].from == 2 && n.nodes[2].to == 7
+}
+
+test "bad escapes are refused where they are" {
+    let .Err(e) = (try parse_expression(r"ab\[")) else { std.test.fail_msg("parsed"); return }
+    assert e.from == 3
+    let .Err(end) = (try parse_expression(r"ab\")) else { std.test.fail_msg("parsed"); return }
+    assert end.from == 2
+}

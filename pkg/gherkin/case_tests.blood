@@ -1,0 +1,68 @@
+namespace haemo.gherkin
+
+priv fn cases_of(source: str) -> Vec<Case> fails { Invalid } { expand(parse(source)?)? }
+
+priv fn texts(c: Case) -> Vec<str> { [s.text.clone() for s in c.steps] }
+
+test "[gherkin-parsing] Backgrounds come first" {
+    let cs = cases_of("Feature: f\n  Background:\n    Given one\n  Rule: r\n    Background:\n      Given two\n    Scenario: a\n      Then three\n")?
+    assert cs.len() == 1
+    assert texts(cs[0]) == ["one", "two", "three"]
+    assert cs[0].feature == "f" && cs[0].name == "a" && cs[0].line == 7
+    assert cs[0].rule == .Some("r")
+    assert cs[0].row_line.is_none()
+}
+
+test "[gherkin-parsing] Outline rows become cases" {
+    let cs = cases_of("Feature: f\n  Scenario Outline: n is <n>\n    Given <n>\n    Examples:\n      | n |\n      | 1 |\n      | 2 |\n    Examples:\n      | n |\n      | 3 |\n")?
+    assert cs.len() == 3
+    assert [c.row_line ?? 0 for c in cs] == [6, 7, 10]
+    assert cs[2].name == "n is 3" && cs[2].line == 2
+}
+
+test "[gherkin-parsing] Placeholders in step arguments" {
+    let cs = cases_of("Feature: f\n  Scenario Outline: a\n    Given <item>\n      \"\"\"\n      doc <item>\n      \"\"\"\n    And table\n      | cell <item> |\n    Examples:\n      | item |\n      | tea |\n")?
+    let steps = cs[0].steps.clone()
+    assert steps[0].text == "tea" && steps[0].original == "<item>"
+    let .Doc(d) = steps[0].argument else { std.test.fail_msg("no doc string"); return }
+    assert d.content == "doc tea"
+    let .Table(rows) = steps[1].argument else { std.test.fail_msg("no table"); return }
+    assert rows[0].cells[0].value == "cell tea"
+}
+
+test "[gherkin-parsing] Unknown placeholder" {
+    let r = try cases_of("Feature: f\n  Scenario Outline: a\n    Given <item>\n    When it costs <price>\n    Examples:\n      | item |\n      | tea |\n      | milk |\n")
+    let .Err(e) = r else { std.test.fail_msg("expanded"); return }
+    assert e.errors.len() == 1
+    assert e.errors[0].at == Pos { line: 4, column: 5 }
+    assert e.errors[0].message == "the examples table on line 6 has no column for <price>; it has: item"
+}
+
+test "[gherkin-parsing] Tag inheritance" {
+    let cs = cases_of("@a @x\nFeature: f\n  @b\n  Rule: r\n    @c @x\n    Scenario Outline: s\n      Given <n>\n      @d\n      Examples:\n        | n |\n        | 1 |\n")?
+    assert cs[0].tags == ["@a", "@x", "@b", "@c", "@d"]
+}
+
+test "[gherkin-parsing] Scenario without steps" {
+    let cs = cases_of("Feature: f\n  Background:\n    Given b\n  Scenario: a\n  Scenario: c\n    Given d\n")?
+    assert cs.len() == 2
+    assert cs[0].empty && cs[0].steps.is_empty()
+    assert !cs[1].empty && cs[1].steps.len() == 2
+}
+
+test "conjunctions take the kind of the step before them" {
+    let cs = cases_of("Feature: f\n  Scenario: a\n    And z\n    Given a\n    And b\n    * c\n    But d\n    Then e\n")?
+    assert [s.kind for s in cs[0].steps] == [.Unknown, .Context, .Context, .Unknown, .Unknown, .Outcome]
+}
+
+test "only names in angle brackets are placeholders" {
+    assert placeholders("<a> and <size (MB)>") == ["a", "size (MB)"]
+    assert placeholders("a < b > c, <>, x > y, <a").is_empty()
+    assert placeholders("<<é>") == ["é"]
+}
+
+test "an unknown placeholder in a table is an error but not in a doc string" {
+    let source = "Feature: f\n  Scenario Outline: a\n    Given x\nARG\n    Examples:\n      | n |\n      | 1 |\n"
+    assert (try cases_of(source.replace("ARG", "      | <no> |"))).is_err()
+    assert cases_of(source.replace("ARG", "      \"\"\"\n      <html>\n      \"\"\""))?.len() == 1
+}

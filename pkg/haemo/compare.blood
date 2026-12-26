@@ -1,0 +1,56 @@
+/// Equality, truth and ordering. Every matcher takes a label, then the actual value, then the
+/// wanted one. They raise `Mismatch` with `fail`, so the `defer`s of the step still run.
+namespace haemo
+
+priv fn spans_lines(s: str) -> bool { s.contains("\n") }
+
+/// Fails unless `got == want`.
+pub fn equal<T: std.Eq + std.Show>(what: str, got: T, want: T) fails { Mismatch } {
+    if got == want { return }
+    let g = std.text.show(got)
+    let w = std.text.show(want)
+    let diff = if spans_lines(g) || spans_lines(w) { line_diff(w, g) } else { "" }
+    fail Mismatch { what: what.clone(), want: w, got: g, diff }
+}
+
+/// Fails if `got == unwanted`.
+pub fn not_equal<T: std.Eq + std.Show>(what: str, got: T, unwanted: T) fails { Mismatch } {
+    if got != unwanted { return }
+    fail Mismatch { what: what.clone(), want: "anything but $unwanted", got: std.text.show(got) }
+}
+
+/// Fails unless `got` is true.
+pub fn is_true(what: str, got: bool) fails { Mismatch } {
+    if got { return }
+    fail Mismatch { what: what.clone(), want: "true", got: "false" }
+}
+
+/// Fails unless `got` is false.
+pub fn is_false(what: str, got: bool) fails { Mismatch } {
+    if !got { return }
+    fail Mismatch { what: what.clone(), want: "false", got: "true" }
+}
+
+/// Fails unless `got < limit`.
+pub fn less_than<T: std.Ord + std.Show>(what: str, got: T, limit: T) fails { Mismatch } {
+    if got < limit { return }
+    fail Mismatch { what: what.clone(), want: "less than $limit", got: std.text.show(got) }
+}
+
+/// Fails unless `got <= limit`.
+pub fn at_most<T: std.Ord + std.Show>(what: str, got: T, limit: T) fails { Mismatch } {
+    if got <= limit { return }
+    fail Mismatch { what: what.clone(), want: "at most $limit", got: std.text.show(got) }
+}
+
+/// Fails unless `got > limit`.
+pub fn greater_than<T: std.Ord + std.Show>(what: str, got: T, limit: T) fails { Mismatch } {
+    if got > limit { return }
+    fail Mismatch { what: what.clone(), want: "greater than $limit", got: std.text.show(got) }
+}
+
+/// Fails unless `got >= limit`.
+pub fn at_least<T: std.Ord + std.Show>(what: str, got: T, limit: T) fails { Mismatch } {
+    if got >= limit { return }
+    fail Mismatch { what: what.clone(), want: "at least $limit", got: std.text.show(got) }
+}

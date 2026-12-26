@@ -1,0 +1,57 @@
+namespace haemo
+
+test "[matchers] Text does not contain" {
+    let r = try haemo.contains_text("message", "hello", "bye")
+    let .Err(e) = r else { std.test.fail_msg("contains_text passed"); return }
+    assert e.what == "message"
+    assert e.got.contains("hello")
+    assert e.want.contains("bye")
+}
+
+test "[matchers] List contains item" {
+    let drinks: Vec<str> = ["tea", "milk"]
+    haemo.contains("drinks", drinks, "milk")?
+    assert (try haemo.contains("drinks", drinks, "coffee")).is_err()
+}
+
+test "[matchers] Missing option value" {
+    let nobody: Option<str> = .None
+    let r = try haemo.some("user", nobody)
+    let .Err(e) = r else { std.test.fail_msg("some passed"); return }
+    assert e.what == "user" && e.got == "None"
+}
+
+test "[matchers] Present option value is returned" {
+    let user: Option<str> = .Some("Ada")
+    assert haemo.some("user", user)? == "Ada"
+}
+
+test "[matchers] Float outside tolerance" {
+    let r = try haemo.close("ratio", 1.0, 1.2, 0.1)
+    let .Err(e) = r else { std.test.fail_msg("close passed"); return }
+    assert e.want == "1.2 within 0.1"
+    haemo.close("ratio", 1.0, 1.05, 0.1)?
+}
+
+test "[matchers] NaN is never close" {
+    assert (try haemo.close("ratio", std.f64.NAN, std.f64.NAN, 1.0)).is_err()
+    assert (try haemo.close("ratio", std.f64.NAN, std.f64.NAN, std.f64.INFINITY)).is_err()
+    haemo.close("ratio", std.f64.INFINITY, std.f64.INFINITY, 0.1)?
+}
+
+test "emptiness and absence" {
+    let none_yet: Vec<u64> = []
+    let one: Vec<u64> = [1]
+    empty("items", none_yet)?
+    not_empty("items", one)?
+    empty_text("name", "")?
+    not_empty_text("name", "x")?
+    let gone: Option<u64> = .None
+    none("user", gone)?
+    let here: Option<u64> = .Some(1)
+    assert (try empty("items", one)).is_err()
+    assert (try not_empty("items", none_yet)).is_err()
+    assert (try empty_text("name", "x")).is_err()
+    assert (try not_empty_text("name", "")).is_err()
+    assert (try none("user", here)).is_err()
+}

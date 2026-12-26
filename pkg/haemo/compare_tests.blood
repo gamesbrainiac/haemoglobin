@@ -1,0 +1,54 @@
+namespace haemo
+
+test "[matchers] Equal values pass" {
+    haemo.equal("total", 3u64, 3)?
+}
+
+test "[matchers] Different values report both" {
+    let r = try haemo.equal("total", 3u64, 4)
+    let .Err(e) = r else { std.test.fail_msg("equal passed"); return }
+    assert e.what == "total"
+    assert e.want == "4"
+    assert e.got == "3"
+    assert "$e" == "total: wanted 4, got 3"
+}
+
+priv fn step_with_cleanup(mut log: Vec<str>) fails { Mismatch } {
+    defer log.push("cleaned up")
+    equal("total", 3u64, 4)?
+    log.push("not reached")
+}
+
+test "[matchers] Cleanup runs after a mismatch" {
+    let log: Vec<str> = []
+    let failed = try { step_with_cleanup(mut log)?; false } catch { Mismatch { .. } => true }
+    assert failed
+    assert log == ["cleaned up"]
+}
+
+test "truth and inequality matchers" {
+    is_true("open", true)?
+    is_false("open", false)?
+    not_equal("id", 1u64, 2)?
+    assert (try is_true("open", false)).is_err()
+    assert (try is_false("open", true)).is_err()
+    let .Err(e) = (try not_equal("id", 1u64, 1)) else { std.test.fail_msg("not_equal passed"); return }
+    assert "$e" == "id: wanted anything but 1, got 1"
+}
+
+test "ordering matchers include or exclude the limit" {
+    less_than("n", 1u64, 2)?
+    at_most("n", 2u64, 2)?
+    greater_than("n", 3u64, 2)?
+    at_least("n", 2u64, 2)?
+    assert (try less_than("n", 2u64, 2)).is_err()
+    assert (try at_most("n", 3u64, 2)).is_err()
+    assert (try greater_than("n", 2u64, 2)).is_err()
+    let .Err(e) = (try at_least("n", 1u64, 2)) else { std.test.fail_msg("at_least passed"); return }
+    assert "$e" == "n: wanted at least 2, got 1"
+}
+
+test "a step failure prints its place and detail" {
+    let f = StepFailure { at: "a.feature:3", detail: "boom" }
+    assert "$f".contains("a.feature:3") && "$f".contains("boom")
+}

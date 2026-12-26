@@ -1,0 +1,133 @@
+/// Compiles expressions to regular expressions, as Cucumber does, and matches step text.
+namespace haemo.engine
+
+struct Parameter {
+    type_name: str
+    group: u64
+}
+
+/// A step expression that is ready to match.
+pub struct Expression {
+    pub source: str
+    /// The regular expression Cucumber would use for it.
+    pub pattern: str
+    priv parameters: Vec<Parameter>
+    priv matcher: regex.Matcher
+}
+
+/// A captured argument. It is still text: the step's signature decides what to convert it to.
+@derive(Eq, Show)
+pub struct Captured {
+    /// The parameter type's name, empty for `{}`.
+    pub type_name: str
+    /// The value: for a `{string}`, without its quotes and their escapes.
+    pub value: str
+    /// The byte range of the whole match in the step text, quotes included.
+    pub from: u64
+    pub to: u64
+}
+
+/// Compiles `source`, which may use the types in `types`.
+pub fn compile(source: str, types: Types) -> Expression fails { ExpressionError } {
+    let tree = parse_expression(source)?
+    let w = Writer { source: source.clone(), types: types.clone(), published: "", compiled: "", parameters: [], groups: 0 }
+    write_nodes(mut w, tree.nodes)?
+    let compiled = "^${w.compiled}$$"
+    let matcher = try { regex.Matcher.compile(compiled, regex.CompileOptions { budget: .Runtime })? } catch {
+        regex.Refused { why, .. } => fail problem(source, 0, tree.to, "The expression is too complex: $why", "Split it into shorter steps"),
+    }
+    Expression { source: source.clone(), pattern: "^${w.published}$$", parameters: w.parameters.clone(), matcher }
+}
+
+/// The arguments in `text`, or `.None` unless the whole of `text` matches.
+pub fn Expression.match_text(e: Expression, text: str) -> Option<Vec<Captured>> {
+    let .Some(found) = e.matcher.captures(text) else { return .None }
+    let out: Vec<Captured> = []
+    for p in e.parameters {
+        let .Some(span) = found.get(p.group) else { return .None }
+        let raw = text[span.lo..span.hi].clone()
+        let value = if p.type_name == "string" { unquote(raw) } else { raw }
+        out.push(Captured { type_name: p.type_name.clone(), value, from: span.lo, to: span.hi })
+    }
+    .Some(out)
+}
+
+priv fn unquote(raw: str) -> str {
+    let inner = raw[1..raw.len() - 1].clone()
+    inner.replace("\\\"", "\"").replace("\\'", "'")
+}
+
+/// The regular expression being built. `published` is what Cucumber would write. `compiled` differs
+/// only in the digits of the built-in types: our engine's `\d` takes digits of every script, which
+/// no number parser accepts.
+struct Writer {
+    source: str
+    types: Types
+    published: str
+    compiled: str
+    parameters: Vec<Parameter>
+    groups: u64
+}
+
+priv fn put(mut w: Writer, s: str) {
+    w.published.push(s)
+    w.compiled.push(s)
+}
+
+priv fn write_nodes(mut w: Writer, nodes: Vec<Node>) fails { ExpressionError } {
+    for n in nodes { write_node(mut w, n)? }
+}
+
+priv fn write_node(mut w: Writer, n: Node) fails { ExpressionError } {
+    match n.kind {
+        .Text => put(mut w, escape(n.text)),
+        .Optional => {
+            for x in n.nodes { if x.kind == .Parameter { fail parameter_in_optional(w.source, x) } }
+            for x in n.nodes { if x.kind == .Optional { fail optional_in_optional(w.source, x) } }
+            if !has_text(n) { fail empty_optional(w.source, n) }
+            put(mut w, "(?:")
+            write_nodes(mut w, n.nodes)?
+            put(mut w, ")?")
+        }
+        .Alternation => {
+            for x in n.nodes {
+                if x.nodes.is_empty() { fail empty_alternative(w.source, x) }
+                if !has_text(x) { fail only_optionals(w.source, x) }
+            }
+            put(mut w, "(?:")
+            for i in 0..n.nodes.len() {
+                if i > 0 { put(mut w, "|") }
+                write_nodes(mut w, n.nodes[i].nodes)?
+            }
+            put(mut w, ")")
+        }
+        .Parameter => write_parameter(mut w, n)?,
+        .Expression | .Alternative => write_nodes(mut w, n.nodes)?,
+    }
+}
+
+priv fn write_parameter(mut w: Writer, n: Node) fails { ExpressionError } {
+    let name = parameter_name(n)
+    let .Some(t) = w.types.find(name) else { fail unknown_type(w.source, n, name, w.types.names()) }
+    let body = std.text.join(t.patterns, ")|(?:")
+    if t.patterns.len() > 1 { body = "(?:$body)" }
+    w.published.push("($body)")
+    w.compiled.push(if t.builtin { "(${body.replace(r"\d", "[0-9]")})" } else { "($body)" })
+    w.parameters.push(Parameter { type_name: name, group: w.groups + 1 })
+    w.groups += 1 + t.groups
+}
+
+priv fn has_text(n: Node) -> bool {
+    for x in n.nodes { if x.kind == .Text { return true } }
+    false
+}
+
+/// `s` with the characters escaped that mean something in a regular expression.
+priv fn escape(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        for special in r"\^[({$.|?*+})]".chars() { if c == special { out.push("\\") } }
+        std.text.push_char(mut out, c)
+    }
+    out
+}

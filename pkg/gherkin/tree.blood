@@ -1,0 +1,158 @@
+/// The syntax tree of a feature file. Positions are 1-based, and columns count code points.
+namespace haemo.gherkin
+
+@derive(Copy, Eq, Show)
+pub struct Pos {
+    pub line: u64
+    pub column: u64
+}
+
+/// What a step's own keyword says about it. `And` and `But` are `Conjunction`; `*` is `Unknown`.
+@derive(Copy, Eq, Show)
+pub enum StepKind { Context, Action, Outcome, Conjunction, Unknown }
+
+@derive(Eq, Show)
+pub struct Document {
+    /// `.None` when the file has no feature.
+    pub feature: Option<Feature>
+    pub comments: Vec<Comment>
+}
+
+/// A comment line, kept whole with its indentation.
+@derive(Eq, Show)
+pub struct Comment {
+    pub line: u64
+    pub text: str
+}
+
+@derive(Eq, Show)
+pub struct Feature {
+    pub at: Pos
+    pub tags: Vec<Tag>
+    pub keyword: str
+    pub name: str
+    pub description: str
+    pub background: Option<Background>
+    /// The scenarios written before the first rule.
+    pub scenarios: Vec<Scenario>
+    pub rules: Vec<Rule>
+}
+
+@derive(Eq, Show)
+pub struct Rule {
+    pub at: Pos
+    pub tags: Vec<Tag>
+    pub keyword: str
+    pub name: str
+    pub description: str
+    pub background: Option<Background>
+    pub scenarios: Vec<Scenario>
+}
+
+@derive(Eq, Show)
+pub struct Background {
+    pub at: Pos
+    pub keyword: str
+    pub name: str
+    pub description: str
+    pub steps: Vec<Step>
+}
+
+@derive(Eq, Show)
+pub struct Scenario {
+    pub at: Pos
+    pub tags: Vec<Tag>
+    pub keyword: str
+    pub name: str
+    pub description: str
+    pub steps: Vec<Step>
+    pub examples: Vec<Examples>
+}
+
+/// Whether it was written as an outline or has examples; Cucumber lets a plain `Scenario` have them.
+pub fn Scenario.is_outline(s: Scenario) -> bool {
+    !s.examples.is_empty() || s.keyword == "Scenario Outline" || s.keyword == "Scenario Template"
+}
+
+@derive(Eq, Show)
+pub struct Examples {
+    pub at: Pos
+    pub tags: Vec<Tag>
+    pub keyword: str
+    pub name: str
+    pub description: str
+    /// `.None` when the block has no table.
+    pub header: Option<Row>
+    pub rows: Vec<Row>
+}
+
+/// A tag with its `@`.
+@derive(Eq, Show)
+pub struct Tag {
+    pub at: Pos
+    pub name: str
+}
+
+@derive(Eq, Show)
+pub struct Step {
+    pub at: Pos
+    /// The keyword with the space after it, such as `Given `.
+    pub keyword: str
+    pub kind: StepKind
+    pub text: str
+    pub argument: Argument
+}
+
+@derive(Eq, Show)
+pub enum Argument {
+    None
+    Doc { doc: DocString }
+    Table { rows: Vec<Row> }
+}
+
+@derive(Eq, Show)
+pub struct DocString {
+    pub at: Pos
+    /// Empty when the opening line names none.
+    pub media_type: str
+    pub content: str
+    pub delimiter: str
+}
+
+@derive(Eq, Show)
+pub struct Row {
+    pub at: Pos
+    pub cells: Vec<Cell>
+}
+
+@derive(Eq, Show)
+pub struct Cell {
+    pub at: Pos
+    pub value: str
+}
+
+/// One problem in a feature file.
+@derive(Eq)
+pub struct SyntaxError {
+    pub at: Pos
+    pub message: str
+}
+
+/// `3:5: message`.
+impl std.Show for SyntaxError {
+    fn show(x: SyntaxError, mut s: str) { s.push("${x.at.line}:${x.at.column}: ${x.message}") }
+}
+
+/// Every problem found, in line order.
+@derive(Eq)
+pub struct Invalid { pub errors: Vec<SyntaxError> }
+
+/// One error on each line.
+impl std.Show for Invalid {
+    fn show(x: Invalid, mut s: str) {
+        for i in 0..x.errors.len() {
+            if i > 0 { s.push("\n") }
+            s.push("${x.errors[i]}")
+        }
+    }
+}

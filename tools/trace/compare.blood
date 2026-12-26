@@ -1,0 +1,52 @@
+/// Compares scenarios with test titles.
+namespace haemo.trace
+
+/// The `[<capability>] <scenario name>` title each scenario of `specs` must have.
+priv fn titles(specs: Vec<Requirement>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in specs { for s in r.scenarios { out.push("[${r.capability}] $s") } }
+    out
+}
+
+/// The part of a test's name that is a scenario title, if it has one. `blood` puts the namespace in
+/// front, as in `haemo.[matchers] Equal values pass`.
+pub fn scenario_title(test_name: str) -> Option<str> {
+    let at = test_name.find("[") ?? test_name.len()
+    if at == test_name.len() { return .None }
+    // Brackets further on are part of an ordinary title.
+    if at > 0 && !test_name[..at].ends_with(".") { return .None }
+    for c in test_name[..at].chars() { if c == ' ' { return .None } }
+    let title = test_name[at..].clone()
+    if title.contains("] ") { .Some(title) } else { .None }
+}
+
+/// One line for each scenario in `required` without a test, and each test that names a scenario
+/// found in neither `required` nor `others`, the specs of changes that are not being checked.
+pub fn problems(required: Vec<Requirement>, others: Vec<Requirement>, tests: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let have: Set<str> = []
+    for t in tests { if scenario_title(t) is .Some(title) { let _ = have.insert(title) } }
+    let want: Set<str> = []
+    for t in titles(required) {
+        if !have.contains(t) { out.push("no test for scenario: $t") }
+        let _ = want.insert(t.clone())
+    }
+    for t in titles(others) { let _ = want.insert(t.clone()) }
+    for t in have.items_view() {
+        if !want.contains(t) { out.push("test names an unknown scenario: $t") }
+    }
+    out
+}
+
+/// The test names in the output of `blood --json test --list`. Skipped tests are left out, so a
+/// skipped test does not cover its scenario.
+pub fn listed_tests(json: str) -> Vec<str> fails { std.json.Bad, NotFound } {
+    let v = std.json.Value.parse(json)?
+    let choices = v.get("choices")?
+    let out: Vec<str> = []
+    for i in 0..choices.len() {
+        let name = choices.at(i)?.get("name")?
+        if name.as_str() is .Some(s) { out.push(s) }
+    }
+    out
+}

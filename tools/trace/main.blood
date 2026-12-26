@@ -1,0 +1,16 @@
+namespace haemo.trace
+
+/// Exits 0 when scenarios and tests agree, 1 when they do not, and 2 when it cannot tell.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let found = check(cli.parse<Options>(std.os.args())?)?
+        for line in found { std.sys.Stdio.eprintln("trace: $line") }
+        if found.is_empty() { 0 } else { 1 }
+    } catch {
+        CannotCheck { why } => {
+            std.sys.Stdio.eprintln("trace: $why")
+            2
+        }
+        u => cli.report(u),
+    }
+}

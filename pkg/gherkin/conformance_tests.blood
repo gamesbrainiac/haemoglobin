@@ -1,0 +1,307 @@
+/// Compares the parser and the case expansion with Cucumber's reference data in `testdata/gherkin`.
+///
+/// Both sides are turned into the same JSON shape first. Ids and file names are dropped, because we
+/// do not have them, and so are the columns of cases, which hold only lines.
+namespace haemo.gherkin
+
+const FIXTURES: str = "testdata/gherkin"
+
+/// `v` as JSON with sorted keys, without nulls and the keys in `drop`.
+priv fn canonical(v: std.json.Value, drop: Vec<str>) -> str {
+    match v {
+        .Object { keys, values } => {
+            let parts: Vec<str> = []
+            for i in 0..keys.len() {
+                if drop.contains(keys[i]) || values[i].is_null() { continue }
+                let key = std.json.Value.Str(keys[i].clone()).encode()
+                parts.push("$key:${canonical(values[i], drop)}")
+            }
+            parts.sort()
+            "{${std.text.join(parts, ",")}}"
+        }
+        .List { items } => {
+            let parts: Vec<str> = []
+            for i in 0..items.len() { parts.push(canonical(items[i], drop)) }
+            "[${std.text.join(parts, ",")}]"
+        }
+        other => other.encode(),
+    }
+}
+
+priv fn text(s: str) -> std.json.Value { .Str(s.clone()) }
+
+priv fn list(items: Vec<std.json.Value>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for x in items { out.push(x.clone()) }
+    .List(out)
+}
+
+priv fn object(fields: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for f in fields { o.push(f.0, f.1) }
+    o.finish()
+}
+
+priv fn place(at: Pos) -> std.json.Value {
+    object([("line", std.json.Value.from_u64(at.line)), ("column", std.json.Value.from_u64(at.column))])
+}
+
+priv fn kind_name(k: StepKind) -> str {
+    match k {
+        .Context => "Context",
+        .Action => "Action",
+        .Outcome => "Outcome",
+        .Conjunction => "Conjunction",
+        .Unknown => "Unknown",
+    }
+}
+
+priv fn tags_json(tags: Vec<Tag>) -> std.json.Value {
+    list([object([("location", place(t.at)), ("name", text(t.name))]) for t in tags])
+}
+
+priv fn row_json(r: Row) -> std.json.Value {
+    let cells = [object([("location", place(c.at)), ("value", text(c.value))]) for c in r.cells]
+    object([("location", place(r.at)), ("cells", list(cells))])
+}
+
+priv fn step_json(s: Step) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = [
+        ("location", place(s.at)),
+        ("keyword", text(s.keyword)),
+        ("keywordType", text(kind_name(s.kind))),
+        ("text", text(s.text)),
+    ]
+    match s.argument {
+        .None => {}
+        .Doc(d) => {
+            let doc: Vec<(str, std.json.Value)> = [("location", place(d.at)), ("content", text(d.content)), ("delimiter", text(d.delimiter))]
+            if !d.media_type.is_empty() { doc.push(("mediaType", text(d.media_type))) }
+            fields.push(("docString", object(doc)))
+        }
+        .Table(rows) => {
+            let table: Vec<(str, std.json.Value)> = [("location", place(rows[0].at)), ("rows", list([row_json(r) for r in rows]))]
+            fields.push(("dataTable", object(table)))
+        }
+    }
+    object(fields)
+}
+
+/// The fields every titled block has.
+priv fn titled(at: Pos, keyword: str, name: str, description: str) -> Vec<(str, std.json.Value)> {
+    [
+        ("location", place(at)),
+        ("keyword", text(keyword)),
+        ("name", text(name)),
+        ("description", text(description)),
+    ]
+}
+
+priv fn examples_json(e: Examples) -> std.json.Value {
+    let fields = titled(e.at, e.keyword, e.name, e.description)
+    fields.push(("tags", tags_json(e.tags)))
+    if e.header is .Some(h) { fields.push(("tableHeader", row_json(h))) }
+    fields.push(("tableBody", list([row_json(r) for r in e.rows])))
+    object(fields)
+}
+
+priv fn children_json(background: Option<Background>, scenarios: Vec<Scenario>) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if background is .Some(b) {
+        let fields = titled(b.at, b.keyword, b.name, b.description)
+        fields.push(("steps", list([step_json(s) for s in b.steps])))
+        out.push(object([("background", object(fields))]))
+    }
+    for s in scenarios {
+        let fields = titled(s.at, s.keyword, s.name, s.description)
+        fields.push(("tags", tags_json(s.tags)))
+        fields.push(("steps", list([step_json(x) for x in s.steps])))
+        fields.push(("examples", list([examples_json(e) for e in s.examples])))
+        out.push(object([("scenario", object(fields))]))
+    }
+    out
+}
+
+priv fn document_json(doc: Document) -> std.json.Value {
+    let comments = [
+        object([("location", place(Pos { line: c.line, column: 1 })), ("text", text(c.text))])
+        for c in doc.comments
+    ]
+    let fields: Vec<(str, std.json.Value)> = [("comments", list(comments))]
+    if doc.feature is .Some(f) {
+        let children = children_json(f.background, f.scenarios)
+        for r in f.rules {
+            let rule = titled(r.at, r.keyword, r.name, r.description)
+            rule.push(("tags", tags_json(r.tags)))
+            rule.push(("children", list(children_json(r.background, r.scenarios))))
+            children.push(object([("rule", object(rule))]))
+        }
+        let feature = titled(f.at, f.keyword, f.name, f.description)
+        feature.push(("language", text("en")))
+        feature.push(("tags", tags_json(f.tags)))
+        feature.push(("children", list(children)))
+        fields.push(("feature", object(feature)))
+    }
+    object([("gherkinDocument", object(fields))])
+}
+
+priv fn case_json(c: Case) -> std.json.Value {
+    let steps: Vec<std.json.Value> = []
+    for s in c.steps {
+        let fields: Vec<(str, std.json.Value)> = [("text", text(s.text)), ("type", text(kind_name(s.kind)))]
+        match s.argument {
+            .None => {}
+            .Doc(d) => {
+                let doc: Vec<(str, std.json.Value)> = [("content", text(d.content))]
+                if !d.media_type.is_empty() { doc.push(("mediaType", text(d.media_type))) }
+                fields.push(("argument", object([("docString", object(doc))])))
+            }
+            .Table(rows) => {
+                let out = [
+                    object([("cells", list([object([("value", text(x.value))]) for x in r.cells]))])
+                    for r in rows
+                ]
+                fields.push(("argument", object([("dataTable", object([("rows", list(out))]))])))
+            }
+        }
+        steps.push(object(fields))
+    }
+    object([("pickle", object([
+        ("location", object([("line", std.json.Value.from_u64(c.row_line ?? c.line))])),
+        ("name", text(c.name)),
+        ("language", text("en")),
+        ("steps", list(steps)),
+        ("tags", list([object([("name", text(t))]) for t in c.tags])),
+    ]))])
+}
+
+/// The lines of an `.ndjson` file, made comparable.
+priv fn reference(ndjson: str, drop: Vec<str>) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    for line in ndjson.split("\n") {
+        if !line.is_empty() { out.push(canonical(std.json.Value.parse(line)?, drop)) }
+    }
+    out
+}
+
+/// What is wrong with our reading of a valid feature file, or `.None` if it agrees.
+priv fn compare_good(source: str, ast: str, pickles: str) -> Option<str> fails { std.json.Bad } {
+    let ids: Vec<str> = ["id", "uri", "astNodeId", "astNodeIds"]
+    let ids_and_columns: Vec<str> = ["id", "uri", "astNodeId", "astNodeIds", "column"]
+    try {
+        let doc = parse(source)?
+        let tree: Vec<str> = [canonical(document_json(doc), ids)]
+        let want_tree = reference(ast, ids)?
+        if tree != want_tree { return .Some("tree:\n  want $want_tree\n  got  $tree") }
+        let cases = [canonical(case_json(c), ids_and_columns) for c in expand(doc)?]
+        let want_cases = reference(pickles, ids_and_columns)?
+        if cases != want_cases { return .Some("cases:\n  want $want_cases\n  got  $cases") }
+        .None
+    } catch {
+        Invalid { errors } => .Some("refused: $errors"),
+        _ => ?,
+    }
+}
+
+/// The same for an invalid file. It agrees when the errors are in the same places. The reference
+/// has no column for an error at the end of the file.
+priv fn compare_bad(source: str, errors_json: str) -> Option<str> fails { std.json.Bad } {
+    let got = try { parse(source)?; [] } catch { Invalid { errors } => errors }
+    let want: Vec<str> = []
+    for line in errors_json.split("\n") {
+        if line.is_empty() { continue }
+        let v = std.json.Value.parse(line)?
+        let at = (((v.get("parseError") ?? .Null).get("source") ?? .Null).get("location") ?? .Null)
+        let l = (at.get("line") ?? .Null).as_u64() ?? 0
+        want.push(if (at.get("column") ?? .Null).as_u64() is .Some(c) { "$l:$c" } else { "$l:end" })
+    }
+    let places: Vec<str> = []
+    for i in 0..got.len() {
+        let e = got[i].clone()
+        let at_end = i < want.len() && want[i].ends_with(":end")
+        places.push(if at_end { "${e.at.line}:end" } else { "${e.at.line}:${e.at.column}" })
+    }
+    if places == want { .None } else { .Some("errors: want $want, got $got") }
+}
+
+struct Listed { fixture: str, reason: str }
+
+/// The rows of the table in `UNSUPPORTED.md`: a fixture in backticks, then a reason.
+priv fn unsupported(markdown: str) -> Vec<Listed> {
+    let out: Vec<Listed> = []
+    for line in markdown.split("\n") {
+        if !line.starts_with("| `") { continue }
+        let cells = line.split("|")
+        out.push(Listed {
+            fixture: cells[1].replace("`", "").trim().clone(),
+            reason: if cells.len() > 2 { cells[2].trim().clone() } else { "" },
+        })
+    }
+    out
+}
+
+/// One line for each fixture that disagrees without being listed, and each listing without a reason
+/// or a fixture.
+priv fn problems(found: Vec<(str, Option<str>)>, listed: Vec<Listed>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in found {
+        if f.1 is .Some(why) {
+            if !listed.any({ l => l.fixture == f.0 }) { out.push("${f.0} disagrees and is not listed: $why") }
+        }
+    }
+    for l in listed {
+        if l.reason.is_empty() { out.push("${l.fixture} is listed without a reason") }
+        if !found.any({ f => f.0 == l.fixture }) { out.push("${l.fixture} is listed but does not exist") }
+        if found.any({ f => f.0 == l.fixture && f.1.is_none() }) {
+            out.push("${l.fixture} is listed but agrees")
+        }
+    }
+    out
+}
+
+test "[gherkin-parsing] Reference fixtures agree" {
+    provide { std.sys.Host } {
+        let found: Vec<(str, Option<str>)> = []
+        for dir in ["good", "bad"] {
+            for entry in std.sys.Fs.list("$FIXTURES/$dir")? {
+                let name = "$dir/${entry.name}"
+                if name.ends_with(".feature.md") {
+                    found.push((name, .Some("Markdown")))
+                    continue
+                }
+                if !name.ends_with(".feature") { continue }
+                let path = "$FIXTURES/$name"
+                let source = std.sys.Fs.read_text(path)?
+                let result = if dir == "good" {
+                    let ast = std.sys.Fs.read_text("$path.ast.ndjson")?
+                    compare_good(source, ast, std.sys.Fs.read_text("$path.pickles.ndjson")?)?
+                } else {
+                    compare_bad(source, std.sys.Fs.read_text("$path.errors.ndjson")?)?
+                }
+                found.push((name, result))
+            }
+        }
+        // 53 valid, 12 invalid and 5 Markdown fixtures: a wrong path must not pass as "all agree".
+        assert found.len() == 70
+        let listed = unsupported(std.sys.Fs.read_text("$FIXTURES/UNSUPPORTED.md")?)
+        let wrong = problems(found, listed)
+        if !wrong.is_empty() { std.test.fail_msg(std.text.join(wrong, "\n")) }
+    }
+}
+
+test "[gherkin-parsing] Unlisted fixture is a failure" {
+    let wrong_tree = "{\"gherkinDocument\":{\"comments\":[]}}"
+    let result = compare_good("Feature: f\n", wrong_tree, "")?
+    assert result.is_some()
+    let found: Vec<(str, Option<str>)> = [("good/new.feature", result)]
+    let ps = problems(found, [])
+    assert ps.len() == 1 && ps[0].starts_with("good/new.feature disagrees and is not listed")
+    assert problems(found, unsupported("| `good/new.feature` | Too new |")).is_empty()
+}
+
+test "a listing needs a reason and a fixture that disagrees" {
+    let found: Vec<(str, Option<str>)> = [("good/a.feature", .None), ("good/b.feature", .Some("x"))]
+    assert problems(found, unsupported("| `good/b.feature` | |")).len() == 1
+    assert problems(found, unsupported("| `good/a.feature` | why |\n| `good/b.feature` | why |")).len() == 1
+    assert problems(found, unsupported("| `good/c.feature` | why |\n| `good/b.feature` | why |")).len() == 1
+}

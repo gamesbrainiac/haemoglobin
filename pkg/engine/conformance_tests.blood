@@ -1,0 +1,176 @@
+/// Compares expressions with Cucumber's reference data in `testdata/expressions`.
+namespace haemo.engine
+
+const FIXTURES: str = "testdata/expressions"
+
+/// The text of `key` in the top mapping of `d`, or `.None` if it is missing.
+priv fn field(d: yaml.Doc, key: str) -> Option<str> {
+    let .Some(root) = d.root_id() else { return .None }
+    let .Some(id) = d.get(root, key) else { return .None }
+    d.as_str(id)
+}
+
+priv fn has(d: yaml.Doc, key: str) -> bool {
+    let .Some(root) = d.root_id() else { return false }
+    d.get(root, key).is_some()
+}
+
+/// The text of `key` in the mapping `id`, or empty text.
+priv fn part(d: yaml.Doc, id: yaml.NodeId, key: str) -> str {
+    if d.get(id, key) is .Some(x) { d.as_str(x) ?? "" } else { "" }
+}
+
+/// A tree in the shape of `expected_ast`, on one line. `d` and `id` are the reference's node.
+priv fn reference_node(d: yaml.Doc, id: yaml.NodeId) -> str {
+    let children: Vec<str> = []
+    if d.get(id, "nodes") is .Some(list) {
+        for i in 0..d.child_count(list) {
+            if d.at(list, i) is .Some(child) { children.push(reference_node(d, child)) }
+        }
+    }
+    "${part(d, id, "type")} ${part(d, id, "start")}-${part(d, id, "end")} '${part(d, id, "token")}' [${std.text.join(children, ", ")}]"
+}
+
+priv fn our_node(n: Node) -> str {
+    let kind = match n.kind {
+        .Expression => "EXPRESSION_NODE",
+        .Text => "TEXT_NODE",
+        .Optional => "OPTIONAL_NODE",
+        .Parameter => "PARAMETER_NODE",
+        .Alternation => "ALTERNATION_NODE",
+        .Alternative => "ALTERNATIVE_NODE",
+    }
+    let children = [our_node(x) for x in n.nodes]
+    "$kind ${n.from}-${n.to} '${n.text}' [${std.text.join(children, ", ")}]"
+}
+
+priv fn our_token(t: Token) -> str {
+    let kind = match t.kind {
+        .Start => "START_OF_LINE",
+        .End => "END_OF_LINE",
+        .Space => "WHITE_SPACE",
+        .OpenOptional => "BEGIN_OPTIONAL",
+        .CloseOptional => "END_OPTIONAL",
+        .OpenParameter => "BEGIN_PARAMETER",
+        .CloseParameter => "END_PARAMETER",
+        .Slash => "ALTERNATION",
+        .Text => "TEXT",
+    }
+    "$kind ${t.from}-${t.to} '${t.text}'"
+}
+
+/// Whether a captured value is the reference's, which writes floats as numbers.
+priv fn same_value(got: Captured, want: str) -> bool {
+    if got.type_name != "float" { return got.value == want }
+    let a = std.num.parse_f64(got.value) ?? std.f64.NAN
+    let b = std.num.parse_f64(want) ?? std.f64.NAN
+    a == b
+}
+
+priv fn differ(what: str, want: str, got: str) -> Option<str> {
+    if want == got { .None } else { .Some("$what: want $want, got $got") }
+}
+
+/// What is wrong with our reading of a fixture, or `.None` if it agrees. What is compared depends on
+/// which expectation the fixture has.
+priv fn compare(yaml_text: str) -> Option<str> fails { yaml.Error } {
+    let d = yaml.parse(yaml_text)?
+    let source = field(d, "expression") ?? ""
+    let .Some(root) = d.root_id() else { return .Some("the fixture is empty") }
+    try {
+        if d.get(root, "expected_tokens") is .Some(list) {
+            let want: Vec<str> = []
+            for i in 0..d.child_count(list) {
+                let .Some(t) = d.at(list, i) else { continue }
+                want.push("${part(d, t, "type")} ${part(d, t, "start")}-${part(d, t, "end")} '${part(d, t, "text")}'")
+            }
+            let got = [our_token(t) for t in tokenize(source)?]
+            return differ("tokens", std.text.join(want, ", "), std.text.join(got, ", "))
+        }
+        if d.get(root, "expected_ast") is .Some(ast) {
+            return differ("tree", reference_node(d, ast), our_node(parse_expression(source)?))
+        }
+        let e = compile(source, Types.new())?
+        if field(d, "expected_regex") is .Some(want) { return differ("pattern", want, e.pattern) }
+        if has(d, "exception") { return .Some("accepted, but it should be refused") }
+        let .Some(args) = d.get(root, "expected_args") else { return .Some("the fixture expects nothing") }
+        let found = e.match_text(field(d, "text") ?? "")
+        if d.is_null(args) { return if found.is_none() { .None } else { .Some("matched, but it should not") } }
+        let .Some(got) = found else { return .Some("did not match") }
+        if got.len() != d.child_count(args) { return .Some("captured ${got.len()} arguments") }
+        for i in 0..got.len() {
+            let want = if d.at(args, i) is .Some(x) { d.as_str(x) ?? "" } else { "" }
+            if !same_value(got[i], want) { return .Some("argument $i: want $want, got ${got[i].value}") }
+        }
+        .None
+    } catch {
+        e => if field(d, "exception") is .Some(want) {
+            differ("message", want, e.message())
+        } else {
+            .Some("refused: ${e.problem}")
+        },
+    }
+}
+
+struct Listed { fixture: str, reason: str }
+
+/// The rows of the table in `UNSUPPORTED.md`: a fixture in backticks, then a reason.
+priv fn unsupported(markdown: str) -> Vec<Listed> {
+    let out: Vec<Listed> = []
+    for line in markdown.split("\n") {
+        if !line.starts_with("| `") { continue }
+        let cells = line.split("|")
+        out.push(Listed {
+            fixture: cells[1].replace("`", "").trim().clone(),
+            reason: if cells.len() > 2 { cells[2].trim().clone() } else { "" },
+        })
+    }
+    out
+}
+
+/// One line for each fixture that disagrees without being listed, and each listing without a reason
+/// or a fixture.
+priv fn problems(found: Vec<(str, Option<str>)>, listed: Vec<Listed>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in found {
+        if f.1 is .Some(why) {
+            if !listed.any({ l => l.fixture == f.0 }) { out.push("${f.0} disagrees and is not listed: $why") }
+        }
+    }
+    for l in listed {
+        if l.reason.is_empty() { out.push("${l.fixture} is listed without a reason") }
+        if !found.any({ f => f.0 == l.fixture }) { out.push("${l.fixture} is listed but does not exist") }
+        if found.any({ f => f.0 == l.fixture && f.1.is_none() }) {
+            out.push("${l.fixture} is listed but agrees")
+        }
+    }
+    out
+}
+
+test "[step-expressions] Expression reference data agrees" {
+    provide { std.sys.Host } {
+        let found: Vec<(str, Option<str>)> = []
+        for dir in ["matching", "parser", "tokenizer", "transformation"] {
+            for entry in std.sys.Fs.list("$FIXTURES/cucumber-expression/$dir")? {
+                let name = "cucumber-expression/$dir/${entry.name}"
+                found.push((name, compare(std.sys.Fs.read_text("$FIXTURES/$name")?)?))
+            }
+        }
+        for entry in std.sys.Fs.list("$FIXTURES/regular-expression/matching")? {
+            found.push(("regular-expression/matching/${entry.name}", .Some("a regular expression")))
+        }
+        // A wrong path must not pass as "all agree".
+        assert found.len() == 120
+        let wrong = problems(found, unsupported(std.sys.Fs.read_text("$FIXTURES/UNSUPPORTED.md")?))
+        if !wrong.is_empty() { std.test.fail_msg(std.text.join(wrong, "\n")) }
+    }
+}
+
+test "a wrong expectation is noticed" {
+    assert compare("expression: \"{int}\"\ntext: '3'\nexpected_args:\n- 4\n")?.is_some()
+    assert compare("expression: \"{int}\"\ntext: '3'\nexpected_args:\n")?.is_some()
+    assert compare("expression: a\nexpected_regex: b\n")?.is_some()
+    assert compare("expression: \"{\"\nexception: other\n")?.is_some()
+    assert compare("expression: a\nexception: other\n")?.is_some()
+    assert compare("expression: \"{int}\"\ntext: '3'\nexpected_args:\n- 3\n")?.is_none()
+}

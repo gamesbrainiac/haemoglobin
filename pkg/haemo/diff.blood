@@ -1,0 +1,56 @@
+namespace haemo
+
+/// The most lines a side may have for the quadratic comparison; longer texts are shown whole.
+const DIFF_LIMIT: u64 = 1000
+
+priv fn push_line(mut out: str, mark: str, line: str) {
+    if !out.is_empty() { out.push("\n") }
+    out.push(mark)
+    out.push(line)
+}
+
+/// Every line of `want` and `got`: `- ` for a line only in `want`, `+ ` for one only in `got`, and
+/// two spaces for a line in both.
+pub fn line_diff(want: str, got: str) -> str {
+    let a = want.split("\n")
+    let b = got.split("\n")
+    let n = a.len()
+    let m = b.len()
+    let out = ""
+    if n > DIFF_LIMIT || m > DIFF_LIMIT {
+        for line in a { push_line(mut out, "- ", line) }
+        for line in b { push_line(mut out, "+ ", line) }
+        return out
+    }
+    // common[i * (m + 1) + j]: length of the longest common subsequence of a[i..] and b[j..].
+    let width = m + 1
+    let common = Vec.filled<u64>((n + 1) * width, 0)
+    for up in 0..n {
+        let i = n - 1 - up
+        for left in 0..m {
+            let j = m - 1 - left
+            let best = if a[i] == b[j] {
+                common[(i + 1) * width + j + 1] + 1
+            } else {
+                std.num.max(common[(i + 1) * width + j], common[i * width + j + 1])
+            }
+            common[i * width + j] = best
+        }
+    }
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] {
+            push_line(mut out, "  ", a[i])
+            i += 1
+            j += 1
+        } else if i < n && (j == m || common[(i + 1) * width + j] >= common[i * width + j + 1]) {
+            push_line(mut out, "- ", a[i])
+            i += 1
+        } else {
+            push_line(mut out, "+ ", b[j])
+            j += 1
+        }
+    }
+    out
+}

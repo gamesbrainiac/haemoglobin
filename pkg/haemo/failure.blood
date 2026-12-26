@@ -1,0 +1,28 @@
+namespace haemo
+
+/// A step that failed: where it is in the feature file, and why. Generated code raises it.
+@derive(Show)
+pub struct StepFailure {
+    pub at: str
+    pub detail: str
+}
+
+/// A matcher's failure. `diff` compares the values line by line, and is empty unless one of them
+/// spans several lines.
+pub struct Mismatch {
+    pub what: str
+    pub want: str
+    pub got: str
+    pub diff: str = ""
+}
+
+/// `total: wanted 4, got 3`, or the label and the differing lines for multi-line values.
+impl std.Show for Mismatch {
+    fn show(x: Mismatch, mut s: str) {
+        if x.diff.is_empty() {
+            s.push("${x.what}: wanted ${x.want}, got ${x.got}")
+        } else {
+            s.push("${x.what}: wanted the lines marked -, got the lines marked +\n${x.diff}")
+        }
+    }
+}

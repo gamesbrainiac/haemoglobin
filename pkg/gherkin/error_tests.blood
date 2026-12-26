@@ -1,0 +1,67 @@
+namespace haemo.gherkin
+
+/// The errors in `source`, or none if it parses.
+priv fn errors_of(source: str) -> Vec<SyntaxError> {
+    try { parse(source)?; [] } catch { Invalid { errors } => errors }
+}
+
+test "[gherkin-parsing] Unexpected line" {
+    let es = errors_of("Feature: f\n  Scenario: a\n    Given x\n    oops\n    When y\n")
+    assert es.len() == 1
+    assert es[0].at == Pos { line: 4, column: 5 }
+    assert es[0].message == "expected a step, a doc string, a table, tags, examples, a scenario or a rule, got 'oops'"
+}
+
+test "[gherkin-parsing] Several errors in one file" {
+    let es = errors_of("Feature: f\n  Scenario: a\n    Given x\n      | a | b |\n      | 1 |\n\n  Scenario: b\n    Given y\n    oops\n")
+    assert es.len() == 2
+    assert es[0].at.line == 5 && es[1].at.line == 9
+}
+
+test "[gherkin-parsing] Unclosed doc string" {
+    let es = errors_of("Feature: f\n  Scenario: a\n    Given x\n      \"\"\"\n      text\n\n  Scenario: b\n")
+    assert es.len() == 1
+    assert es[0].at == Pos { line: 4, column: 7 }
+}
+
+test "[gherkin-parsing] Unsupported language" {
+    let es = errors_of("# language: fr\nFonctionnalité: f\n")
+    assert es.len() == 1
+    assert es[0].at == Pos { line: 1, column: 1 }
+    assert es[0].message.contains("only English keywords are supported")
+}
+
+test "a step takes one argument" {
+    let es = errors_of("Feature: f\n  Scenario: a\n    Given x\n      | a |\n      \"\"\"\n      \"\"\"\n")
+    assert es.len() == 2
+    assert es[0].at.line == 5
+}
+
+test "tags with nothing after them" {
+    let es = errors_of("Feature: f\n  Scenario: a\n    Given x\n  @t\n")
+    assert es.len() == 1
+    assert es[0].at.line == 5 && es[0].message.contains("the end of the file")
+}
+
+test "a second background and examples after a background" {
+    assert errors_of("Feature: f\n  Scenario: a\n    Given x\n  Background:\n").len() == 1
+    assert errors_of("Feature: f\n  Background:\n    Given x\n  Examples:\n").len() == 1
+}
+
+test "a file that starts with tags or a language needs a feature" {
+    assert errors_of("@t\n").len() == 1
+    assert errors_of("# language: en\n").len() == 1
+    assert errors_of("nonsense\n").len() == 1
+    assert errors_of("nonsense\nFeature: f\n").len() == 1
+}
+
+test "tags with an error still lead to their scenario" {
+    let es = errors_of("Feature: f\n  @a b\n  Scenario: a\n    oops\n")
+    assert es.len() == 1 && es[0].at == Pos { line: 2, column: 3 }
+}
+
+test "errors print one to a line" {
+    let .Err(e) = (try parse("one\ntwo\n")) else { std.test.fail_msg("parsed"); return }
+    assert "$e".starts_with("1:1: expected")
+    assert "$e".contains("\n2:1: expected")
+}

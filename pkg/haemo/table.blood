@@ -1,0 +1,86 @@
+namespace haemo
+
+/// Why a table could not be read the way a step asked.
+pub enum TableError {
+    UnknownColumn { column: str, available: Vec<str> }
+    DuplicateColumn { column: str }
+    /// A key and value table needs two columns.
+    WrongWidth { columns: u64 }
+    /// Row `row`, counted from 1, has `cells` cells and the first row has `columns`.
+    UnevenRow { row: u64, cells: u64, columns: u64 }
+}
+
+impl std.Show for TableError {
+    fn show(x: TableError, mut s: str) {
+        match x {
+            .UnknownColumn { column, available } => {
+                let names = std.text.join(available, ", ")
+                s.push("the table has no column \"$column\"; it has: $names")
+            }
+            .DuplicateColumn { column } => s.push("the table names the column \"$column\" twice"),
+            .WrongWidth { columns } => {
+                s.push("a key and value table needs 2 columns, but this one has $columns")
+            }
+            .UnevenRow { row, cells, columns } => {
+                s.push("row $row of the table has $cells cells, but the first row has $columns")
+            }
+        }
+    }
+}
+
+/// The data table of a step, as rows of cells.
+@derive(Eq, Show)
+pub struct Table { priv cells: Vec<Vec<str>> }
+
+/// One row of a table, whose cells are read by column name.
+@derive(Eq, Show)
+pub struct Record {
+    priv columns: Vec<str>
+    priv cells: Vec<str>
+}
+
+pub fn Table.new(move rows: Vec<Vec<str>>) -> Table { Table { cells: move rows } }
+
+/// Every row as written, the header included.
+pub fn Table.rows(t: Table) -> [Vec<str>] { t.cells.view_of() }
+
+priv fn check_width(cells: Vec<Vec<str>>) fails { TableError } {
+    for i in 1..cells.len() {
+        if cells[i].len() != cells[0].len() {
+            fail TableError.UnevenRow { row: i + 1, cells: cells[i].len(), columns: cells[0].len() }
+        }
+    }
+}
+
+/// The rows after the header, each keyed by the header's names.
+pub fn Table.records(t: Table) -> Vec<Record> fails { TableError } {
+    let out: Vec<Record> = []
+    if t.cells.is_empty() { return out }
+    let seen: Set<str> = []
+    for name in t.cells[0] {
+        if !seen.insert(name.clone()) { fail TableError.DuplicateColumn { column: name.clone() } }
+    }
+    check_width(t.cells)?
+    for i in 1..t.cells.len() {
+        out.push(Record { columns: t.cells[0].clone(), cells: t.cells[i].clone() })
+    }
+    out
+}
+
+/// A two-column table without a header, as keys and values in the order written.
+pub fn Table.pairs(t: Table) -> Vec<(str, str)> fails { TableError } {
+    let out: Vec<(str, str)> = []
+    if t.cells.is_empty() { return out }
+    if t.cells[0].len() != 2 { fail TableError.WrongWidth { columns: t.cells[0].len() } }
+    check_width(t.cells)?
+    for row in t.cells { out.push((row[0].clone(), row[1].clone())) }
+    out
+}
+
+/// The cell in the column named `column`.
+pub fn Record.get(r: Record, column: str) -> str fails { TableError } {
+    for i in 0..r.columns.len() {
+        if r.columns[i] == column { return r.cells[i].clone() }
+    }
+    fail TableError.UnknownColumn { column: column.clone(), available: r.columns.clone() }
+}

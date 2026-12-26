@@ -1,0 +1,117 @@
+/// Parses a Cucumber Expression into a tree, following Cucumber's grammar:
+///
+///     expression  = (alternation | optional | parameter | text)*
+///     alternation = alternative ("/" alternative)+    between spaces, parameters or the ends
+///     optional    = "(" (optional | parameter | text)* ")"
+///     parameter   = "{" name "}"
+///
+/// The tree may hold things that are refused later, such as an empty optional.
+namespace haemo.engine
+
+@derive(Copy, Eq, Show)
+pub enum NodeKind { Expression, Text, Optional, Parameter, Alternation, Alternative }
+
+@derive(Eq, Show)
+pub struct Node {
+    pub kind: NodeKind
+    /// For `Text`, the text with its escapes removed.
+    pub text: str
+    pub nodes: Vec<Node>
+    pub from: u64
+    pub to: u64
+}
+
+/// The text inside a parameter's braces.
+priv fn parameter_name(n: Node) -> str { std.text.join([x.text.clone() for x in n.nodes], "") }
+
+struct Reader {
+    source: str
+    tokens: Vec<Token>
+    at: u64
+}
+
+/// Parses an expression.
+pub fn parse_expression(source: str) -> Node fails { ExpressionError } {
+    let r = Reader { source: source.clone(), tokens: tokenize(source)?, at: 1 }
+    let nodes: Vec<Node> = []
+    while r.tokens[r.at].kind != .End {
+        if read_alternation(mut r)? is .Some(n) {
+            nodes.push(n.clone())
+        } else {
+            nodes.push(read_part(mut r, false)?)
+        }
+    }
+    Node { kind: .Expression, text: "", nodes, from: 0, to: r.tokens[r.at].to }
+}
+
+/// Reads an optional, a parameter or a piece of text.
+priv fn read_part(mut r: Reader, in_optional: bool) -> Node fails { ExpressionError } {
+    let token = r.tokens[r.at].clone()
+    match token.kind {
+        .OpenOptional => read_group(mut r, .Optional)?,
+        .OpenParameter => read_group(mut r, .Parameter)?,
+        .Slash if in_optional => fail alternation_in_optional(r.source, token),
+        _ => {
+            r.at += 1
+            text_node(token)
+        }
+    }
+}
+
+priv fn text_node(t: Token) -> Node {
+    Node { kind: .Text, text: t.text.clone(), nodes: [], from: t.from, to: t.to }
+}
+
+/// Reads an optional or a parameter, whose opening token is the current one.
+priv fn read_group(mut r: Reader, kind: NodeKind) -> Node fails { ExpressionError } {
+    let open = r.tokens[r.at].clone()
+    let close: TokenKind = if kind == .Optional { .CloseOptional } else { .CloseParameter }
+    let nodes: Vec<Node> = []
+    r.at += 1
+    loop {
+        let token = r.tokens[r.at].clone()
+        if token.kind == close {
+            r.at += 1
+            return Node { kind, text: "", nodes, from: open.from, to: token.to }
+        }
+        if token.kind == .End { fail never_closed(r.source, open) }
+        if kind == .Optional {
+            nodes.push(read_part(mut r, true)?)
+        } else {
+            if !(token.kind is .Text | .Space) { fail bad_parameter_name(r.source, token) }
+            nodes.push(text_node(token))
+            r.at += 1
+        }
+    }
+}
+
+/// Reads an alternation if one starts here. If not, nothing is consumed.
+priv fn read_alternation(mut r: Reader) -> Option<Node> fails { ExpressionError } {
+    if !(r.tokens[r.at - 1].kind is .Start | .Space | .CloseParameter) { return .None }
+    let start = r.at
+    let from = r.tokens[start].from
+    let alternatives: Vec<Node> = []
+    let current: Vec<Node> = []
+    let current_from = from
+    while !(r.tokens[r.at].kind is .Space | .End | .OpenParameter) {
+        let token = r.tokens[r.at].clone()
+        if token.kind == .Slash {
+            alternatives.push(alternative(std.mem.take(mut current), current_from, token.from))
+            current_from = token.to
+            r.at += 1
+        } else {
+            current.push(read_part(mut r, false)?)
+        }
+    }
+    if alternatives.is_empty() {
+        r.at = start
+        return .None
+    }
+    let to = r.tokens[r.at].from
+    alternatives.push(alternative(move current, current_from, to))
+    .Some(Node { kind: .Alternation, text: "", nodes: alternatives, from, to })
+}
+
+priv fn alternative(move nodes: Vec<Node>, from: u64, to: u64) -> Node {
+    Node { kind: .Alternative, text: "", nodes: move nodes, from, to }
+}

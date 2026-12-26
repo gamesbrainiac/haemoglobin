@@ -1,0 +1,49 @@
+namespace haemo.engine
+
+test "[step-expressions] Custom type matches its patterns" {
+    let types = Types.new()
+    types.add("colour", ["red", "blue"])?
+    let e = compile("a {colour} car", types)?
+    let .Some(found) = e.match_text("a red car") else { std.test.fail_msg("no match"); return }
+    assert found[0].type_name == "colour" && found[0].value == "red"
+    assert e.match_text("a green car").is_none()
+}
+
+test "[step-expressions] Duplicate type name" {
+    let types = Types.new()
+    types.add("colour", ["red"])?
+    for name in ["colour", "int"] {
+        let .Err(e) = (try types.add(name, ["x"])) else { std.test.fail_msg("added"); return }
+        assert e.name == name
+        assert "$e".contains(name)
+    }
+    assert types.names().len() == 6
+}
+
+test "[step-expressions] Unknown parameter type" {
+    let .Err(e) = (try compile("a {colour} car", Types.new())) else { std.test.fail_msg("compiled"); return }
+    assert e.problem == "Undefined parameter type 'colour'"
+    assert e.from == 2 && e.to == 10
+    assert "$e".ends_with("The known types are {int}, {float}, {word}, {string}, {}")
+}
+
+test "groups inside a custom pattern do not shift later arguments" {
+    let types = Types.new()
+    types.add("date", ["(\\d+)-(\\d+)", "(?:to)(day)"])?
+    let e = compile("{date} at {int}", types)?
+    let .Some(found) = e.match_text("12-24 at 9") else { std.test.fail_msg("no match"); return }
+    assert found[0].value == "12-24" && found[1].value == "9"
+    let .Some(other) = e.match_text("today at 10") else { std.test.fail_msg("no match"); return }
+    assert other[0].value == "today" && other[1].value == "10"
+}
+
+test "bad names and patterns are refused" {
+    let types = Types.new()
+    let none_given: Vec<str> = []
+    assert (try types.add("a.b", ["x"])).is_err()
+    assert (try types.add("", ["x"])).is_err()
+    assert (try types.add("a", none_given)).is_err()
+    assert (try types.add("a", ["("])).is_err()
+    assert (try types.add("a", ["x)(y"])).is_err()
+    assert types.names().len() == 5
+}

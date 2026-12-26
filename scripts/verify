@@ -1,0 +1,62 @@
+#!/bin/sh
+# Runs every check: ./scripts/verify [change...]
+#
+# The trace step checks the main specs plus the given changes. By default that is the first phase
+# that is not archived. While a phase is in progress, trace lists the scenarios still to be done.
+# Set VERIFY_CHANGES="" to check the main specs only.
+set -u
+cd "$(dirname "$0")/.." || exit 2
+
+fail() {
+    echo "verify: failed at: $1" >&2
+    exit 1
+}
+step() {
+    name=$1
+    shift
+    echo "== $name"
+    "$@" || fail "$name"
+}
+
+pinned=$(sed -n 's/^[[:space:]]*toolchain:[[:space:]]*"\([^"]*\)".*/\1/p' workspace.blood)
+found=$(blood --version 2>&1)
+case $found in
+    "blood $pinned"|"blood $pinned "*) ;;
+    *)
+        echo "verify: Blood $pinned is required, but found: ${found:-nothing}" >&2
+        fail "toolchain"
+        ;;
+esac
+
+if [ $# -gt 0 ]; then
+    changes=$*
+elif [ "${VERIFY_CHANGES+set}" ]; then
+    changes=$VERIFY_CHANGES
+else
+    changes=$(ls openspec/changes 2>/dev/null | grep '^phase-' | sort -t- -k2n | head -n 1)
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-verify.XXXXXX") || fail "temporary directory"
+trap 'rm -rf "$work"' EXIT
+
+list_tests() { blood --json test --list > "$work/list.json"; }
+self_test() { ./scripts/verify-test > "$work/titles.txt"; }
+trace() {
+    set -- --list "$work/list.json" --titles "$work/titles.txt"
+    for change in $changes; do set -- "$@" --change "$change"; done
+    blood run haemo.trace.main -- "$@"
+}
+
+step "blood check" blood check
+step "blood lint" blood lint
+step "blood test" blood test
+step "openspec validate" openspec validate --all --strict
+if [ "${VERIFY_SELF_TEST:-}" = running ]; then
+    # verify-test is running this script, so do not run it again.
+    : > "$work/titles.txt"
+else
+    step "scripts/verify-test" self_test
+fi
+step "blood test --list" list_tests
+step "trace" trace
+echo "verify: all checks passed"

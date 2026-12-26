@@ -1,0 +1,96 @@
+namespace haemo.trace
+
+const LIST: str = "{\"choices\":[{\"name\":\"haemo.[tea] Brews\"},{\"name\":\"haemo.a plain test\"}]}"
+
+/// Writes a spec of the capability `tea` under `openspec/<dir>`.
+priv fn write_spec(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("openspec/$dir/tea")?
+    std.sys.write_text("openspec/$dir/tea/spec.md", text)?
+}
+
+/// Runs the check on what is in the file system, with `list` as the listed tests.
+priv fn run(list: str, change: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, CannotCheck } {
+    std.sys.write_text("list.json", list)?
+    check(Options { specs: "openspec", list: "list.json", titles: .None, change: change.clone() })?
+}
+
+test "[dev-workflow] Scenario without a test" {
+    provide { std.sys.MemFs } {
+        write_spec("specs", "### Requirement: Tea\n#### Scenario: Brews\n#### Scenario: Cools\n")?
+        assert run(LIST, [])? == ["no test for scenario: [tea] Cools"]
+    }
+}
+
+test "[dev-workflow] Test names an unknown scenario" {
+    provide { std.sys.MemFs } {
+        write_spec("specs", "### Requirement: Tea\n#### Scenario: Brews\n")?
+        let list = LIST.replace("a plain test", "[matchers] No such scenario")
+        assert run(list, [])? == ["test names an unknown scenario: [matchers] No such scenario"]
+    }
+}
+
+test "[dev-workflow] Future phases are ignored" {
+    provide { std.sys.MemFs } {
+        write_spec("changes/phase-1/specs", "## ADDED Requirements\n### Requirement: Tea\n#### Scenario: Brews\n")?
+        write_spec("changes/phase-2/specs", "## ADDED Requirements\n### Requirement: Milk\n#### Scenario: Pours\n")?
+        assert run(LIST, ["phase-1"])?.is_empty()
+        assert run(LIST, ["phase-1", "phase-2"])? == ["no test for scenario: [tea] Pours"]
+        // A test written early for a later phase is not unknown either.
+        let early = LIST.replace("a plain test", "[tea] Pours")
+        assert run(early, ["phase-1"])?.is_empty()
+    }
+}
+
+test "[dev-workflow] Modified requirement replaces the old one" {
+    provide { std.sys.MemFs } {
+        write_spec("specs", "### Requirement: Tea\n#### Scenario: Boils\n#### Scenario: Brews\n")?
+        write_spec("changes/next/specs", "## MODIFIED Requirements\n### Requirement: Tea\n#### Scenario: Brews\n")?
+        assert run(LIST, ["next"])?.is_empty()
+        let stale = LIST.replace("a plain test", "[tea] Boils")
+        assert run(stale, ["next"])? == ["test names an unknown scenario: [tea] Boils"]
+        assert run(LIST, [])? == ["no test for scenario: [tea] Boils"]
+    }
+}
+
+test "removed requirements need no tests" {
+    let main = read_spec("tea", "### Requirement: A\n#### Scenario: a\n### Requirement: B\n#### Scenario: b\n")
+    let left = apply(main, read_spec("tea", "## REMOVED Requirements\n### Requirement: A\n**Reason**: gone\n"))
+    assert left.len() == 1 && left[0].name == "B"
+}
+
+test "headings in code blocks are not scenarios" {
+    let rs = read_spec("tea", "### Requirement: A\n```\n#### Scenario: no\n```\n#### Scenario: yes\n")
+    assert rs[0].scenarios == ["yes"]
+}
+
+test "only a title that starts with a capability names a scenario" {
+    assert scenario_title("haemo.gherkin.[tea] Brews") == .Some("[tea] Brews")
+    assert scenario_title("[tea] Brews") == .Some("[tea] Brews")
+    assert scenario_title("haemo.a list [x] y").is_none()
+    assert scenario_title("haemo.plain").is_none()
+}
+
+test "extra titles count as tests" {
+    provide { std.sys.MemFs } {
+        write_spec("specs", "### Requirement: Tea\n#### Scenario: Brews\n#### Scenario: Cools\n")?
+        std.sys.write_text("list.json", LIST)?
+        std.sys.write_text("titles.txt", "[tea] Cools\n")?
+        let o = Options { specs: "openspec", list: "list.json", titles: .Some("titles.txt"), change: [] }
+        assert check(o)?.is_empty()
+    }
+}
+
+priv fn cannot_run(list: str, change: Vec<str>) -> bool needs { std.sys.Fs } {
+    let r: Option<Vec<str>> = try run(list, change)
+    r.is_none()
+}
+
+test "a check that cannot run is not a pass" {
+    provide { std.sys.MemFs } {
+        assert cannot_run(LIST, [])
+        write_spec("specs", "### Requirement: Tea\n#### Scenario: Brews\n")?
+        assert cannot_run("not json", [])
+        assert cannot_run("{}", [])
+        assert cannot_run(LIST, ["missing"])
+    }
+}

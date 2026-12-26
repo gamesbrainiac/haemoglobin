@@ -1,0 +1,76 @@
+namespace haemo.gherkin
+
+priv fn kind_of(text: str) -> LineKind { classify(text, 1).kind }
+
+test "every kind of line is recognised" {
+    assert kind_of("") == .Blank
+    assert kind_of(" \t\u{a0}") == .Blank
+    assert kind_of("  # a comment") == .Comment
+    assert kind_of("#language:en") == .Language
+    assert kind_of("  #  language  :   en-lol ") == .Language
+    assert kind_of("# language: not one") == .Comment
+    assert kind_of("@tag") == .Tags
+    assert kind_of("| a |") == .TableRow
+    assert kind_of("\"\"\"") == .DocString
+    assert kind_of("```xml") == .DocString
+    assert kind_of("Background:") == .Background
+    assert kind_of("Rule: a") == .Rule
+    assert kind_of("plain text") == .Text
+}
+
+test "keyword synonyms are recognised" {
+    for k in ["Feature:", "Business Need:", "Ability:"] { assert kind_of(k) == .Feature }
+    for k in ["Example:", "Scenario:", "Scenario Outline:", "Scenario Template:"] {
+        assert kind_of(k) == .Scenario
+    }
+    for k in ["Examples:", "Scenarios:"] { assert kind_of(k) == .Examples }
+    for k in ["* a", "Given a", "When a", "Then a", "And a", "But a"] { assert kind_of(k) == .Step }
+}
+
+test "near misses are plain text" {
+    assert kind_of("Scenario") == .Text
+    assert kind_of("feature: x") == .Text
+    assert kind_of("Given") == .Text
+    assert kind_of("Givens a") == .Text
+}
+
+test "a line keeps its place, keyword and trimmed rest" {
+    let l = classify("  Given \t a thing  ", 7)
+    assert l.at == Pos { line: 7, column: 3 }
+    assert l.keyword == "Given "
+    assert l.rest == "a thing"
+    let t = classify("Scenario Outline:  x ", 1)
+    assert t.keyword == "Scenario Outline" && t.rest == "x"
+}
+
+test "columns count code points" {
+    assert classify("\u{a0}\u{3000}Given x", 1).at.column == 3
+}
+
+test "LF and CRLF lines classify the same" {
+    assert classify_all("Feature: a\n\n  Rule: b\n") == classify_all("Feature: a\r\n\r\n  Rule: b\r\n")
+}
+
+test "the end follows the last line of text" {
+    let ls = classify_all("Feature: a\n")
+    assert ls.len() == 2
+    assert ls[1].kind == .End && ls[1].at.line == 2
+    assert classify_all("").len() == 1
+}
+
+test "tags stop at a comment and may be joined" {
+    let errors: Vec<SyntaxError> = []
+    let ts = tags_of(classify(" @a @b#2@c #@d", 4), mut errors)
+    assert errors.is_empty()
+    assert ts.len() == 3
+    assert ts[0].name == "@a" && ts[0].at == Pos { line: 4, column: 2 }
+    assert ts[1].name == "@b#2" && ts[1].at.column == 5
+    assert ts[2].name == "@c" && ts[2].at.column == 9
+}
+
+test "a tag with white space is an error" {
+    let errors: Vec<SyntaxError> = []
+    let ts = tags_of(classify("@ok @not ok", 2), mut errors)
+    assert ts.len() == 1
+    assert errors.len() == 1 && errors[0].at == Pos { line: 2, column: 5 }
+}

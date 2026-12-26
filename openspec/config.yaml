@@ -1,0 +1,56 @@
+schema: spec-driven
+
+context: |
+  Haemoglobin is a Gherkin BDD framework for the Blood programming language
+  (https://github.com/anomalyco/blood), written in Blood. The command is `haemo`.
+  It compiles `.feature` files plus annotated step functions into ordinary Blood `test`
+  blocks, runs them with `blood test`, and reports results per scenario and step.
+
+  Decisions made by the project owner (do not relitigate in artifacts):
+  - Gherkin only. No native given/when/then DSL.
+  - The tool is written in Blood, pinned to toolchain 0.0.23. Upgrades are their own task.
+  - Generated `*_tests.blood` files are committed; `haemo check` fails when they are stale.
+  - v1 includes CI reports, property scenarios, watch mode and HTML living docs.
+
+  Verified platform facts are in docs/blood-findings.md. Read it before designing anything
+  that touches generated code, step discovery or test results. Do not guess Blood syntax:
+  use `blood guide <topic>`, `blood show --docs <name>` and `blood map --sig <glob>`.
+
+  Workspace layout:
+  - pkg/haemo    package `haemo`: runtime used by generated tests. No host access.
+  - pkg/gherkin  package `haemo.gherkin`: pure parser. No host access.
+  - pkg/engine   package `haemo.engine`: pure expressions, scanning, binding, generation,
+                 result decoding and rendering. Text in, text out. No host access.
+  - apps/haemo   package `haemo.cli`: the only package that touches files, processes or clocks.
+  - tools/trace  spec-to-test traceability check.
+  - examples/cart  sample project, also used as the end-to-end fixture.
+
+  Phases: each OpenSpec change is one phase and is implemented in one session. The tasks are
+  mirrored on haemoglobin.board.md, a Boardy board (see AGENTS.md).
+
+rules:
+  proposal:
+    - Always include an explicit "Out of scope" list.
+    - Keep under 600 words.
+  specs:
+    - Scenario names MUST be unique within a capability; they are the join key for traceability.
+    - Include error and edge-case scenarios, not just happy paths.
+  design:
+    - Name the test layer (unit, golden, end-to-end) used for each capability.
+    - Any claim about Blood behaviour must cite docs/blood-findings.md or a new spike.
+  tasks:
+    - |
+      Every task line MUST use this exact shape so it can be synced to the board:
+      `- [ ] N.M [model:<haiku|sonnet|opus>] [after:<ids or ->] <description>; verify: <how>`
+      where `after` lists task ids (`1.2,2.1`, or `phase-1-foundation#3.1` across changes).
+    - Tasks are atomic - one agent, one concern, ideally touching fewer than 6 files.
+    - Tasks that can run at the same time MUST NOT edit the same file.
+    - Write the failing Blood test for a scenario first, then implement it, in the same task.
+    - Model tiers - haiku for scaffolding, fixtures and docs; sonnet for features with clear specs; opus for grammar, binding and code generation.
+    - The last task of every phase is a gate that every other task leads to.
+
+operations:
+  apply:
+    guidance:
+      - Claim tasks from haemoglobin.board.md with the `boardy` CLI; see AGENTS.md.
+      - Run `./scripts/verify` before finishing a task.

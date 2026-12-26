@@ -1,0 +1,66 @@
+namespace haemo.engine
+
+/// The values captured from `text`, or `.None` if `source` does not match it.
+priv fn values(source: str, text: str) -> Option<Vec<str>> fails { ExpressionError } {
+    let e = compile(source, Types.new())?
+    if e.match_text(text) is .Some(found) { .Some([c.value.clone() for c in found]) } else { .None }
+}
+
+test "[step-expressions] Integer parameter" {
+    let e = compile("I have {int} items", Types.new())?
+    let .Some(found) = e.match_text("I have 42 items") else { std.test.fail_msg("no match"); return }
+    assert found == [Captured { type_name: "int", value: "42", from: 7, to: 9 }]
+}
+
+test "[step-expressions] Optional text" {
+    assert values("I have {int} item(s)", "I have 1 item")? == .Some(["1"])
+    assert values("I have {int} item(s)", "I have 2 items")? == .Some(["2"])
+}
+
+test "[step-expressions] Alternative text" {
+    assert values("I add/remove an item", "I remove an item")? == .Some([])
+    assert values("I add/remove an item", "I sell an item")?.is_none()
+}
+
+test "[step-expressions] Partial text does not match" {
+    assert values("I have {int} items", "I have 42 items left")?.is_none()
+    assert values("I have {int} items", "Now I have 42 items")?.is_none()
+    assert values("I have {int} items", "I have 42 items\n")?.is_none()
+}
+
+test "[step-expressions] Escaped braces" {
+    assert values(r"a \{literal\}", "a {literal}")? == .Some([])
+}
+
+test "[step-expressions] Quoted string" {
+    assert values("I add {string}", "I add \"green tea\"")? == .Some(["green tea"])
+    assert values("I add {string}", "I add 'green tea'")? == .Some(["green tea"])
+}
+
+test "[step-expressions] Negative numbers" {
+    assert values("{int}", "-5")? == .Some(["-5"])
+    assert values("{float}", "-0.5")? == .Some(["-0.5"])
+}
+
+test "[step-expressions] Word stops at a space" {
+    assert values("user {word}", "user Ada Lovelace")?.is_none()
+    assert values("user {word}", "user Ada")? == .Some(["Ada"])
+}
+
+test "arguments after a string keep their place" {
+    assert values("{string} and {int} and {string}", "'a' and 3 and \"b\"")? == .Some(["a", "3", "b"])
+}
+
+test "offsets are bytes and include the quotes" {
+    let .Some(found) = compile("é {string}", Types.new())?.match_text("é 'x'") else { std.test.fail_msg("no match"); return }
+    assert found[0].from == 3 && found[0].to == 6 && found[0].value == "x"
+}
+
+test "digits of other scripts are not integers" {
+    assert values("{int}", "٣")?.is_none()
+}
+
+test "characters with a meaning in regular expressions are plain text" {
+    assert values("cost: $5.00 [a|b] ^*+?", "cost: $5.00 [a|b] ^*+?")? == .Some([])
+    assert values("a.c", "abc")?.is_none()
+}

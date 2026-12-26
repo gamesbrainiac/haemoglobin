@@ -1,0 +1,46 @@
+namespace haemo.gherkin
+
+/// The argument of the only step of a scenario whose step is followed by `lines`.
+priv fn argument_of(lines: str) -> Argument fails { Invalid, NotFound } {
+    let f = feature_of("Feature: f\n  Scenario: a\n    Given x\n$lines\n")?
+    f.scenarios[0].steps[0].argument.clone()
+}
+
+test "[gherkin-parsing] Doc string indentation" {
+    let a = argument_of("      \"\"\"\n      flush\n        deeper\n   shallower\n\n      \"\"\"")?
+    let .Doc(d) = a else { std.test.fail_msg("no doc string"); return }
+    assert d.content == "flush\n  deeper\nshallower\n"
+    assert d.at == Pos { line: 4, column: 7 }
+}
+
+test "[gherkin-parsing] Doc string media type" {
+    let .Doc(d) = argument_of("    \"\"\"json\n    {}\n    \"\"\"")? else { std.test.fail_msg("no doc string"); return }
+    assert d.media_type == "json" && d.content == "{}"
+}
+
+test "a doc string holds the other delimiter and an escaped one" {
+    let .Doc(d) = argument_of("    ```\n    \"\"\"\n    \\`\\`\\`\n    # kept\n    ```")? else { std.test.fail_msg("no doc string"); return }
+    assert d.delimiter == "```" && d.content == "\"\"\"\n```\n# kept"
+}
+
+test "[gherkin-parsing] Escaped table cells" {
+    let .Table(rows) = argument_of(r"    | a\|b | c\\d | e\nf | g\h |")? else { std.test.fail_msg("no table"); return }
+    let values = [c.value.clone() for c in rows[0].cells]
+    assert values == ["a|b", "c\\d", "e\nf", "g\\h"]
+}
+
+test "cells are trimmed and know their column" {
+    let .Table(rows) = argument_of("    |  one|| two  | ignored")? else { std.test.fail_msg("no table"); return }
+    let cells = rows[0].cells.clone()
+    assert cells.len() == 3
+    assert cells[0].value == "one" && cells[0].at.column == 8
+    assert cells[1].value == ""
+    assert cells[2].value == "two"
+}
+
+test "[gherkin-parsing] Uneven table" {
+    let .Err(e) = (try parse("Feature: f\n  Scenario: a\n    Given x\n      | a | b |\n      | 1 |\n")) else { std.test.fail_msg("parsed"); return }
+    assert e.errors.len() == 1
+    assert e.errors[0].at == Pos { line: 5, column: 7 }
+    assert e.errors[0].message.contains("expected 2 cells")
+}

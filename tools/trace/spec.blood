@@ -1,0 +1,61 @@
+/// Reads the requirement and scenario headings of a spec file.
+namespace haemo.trace
+
+/// One requirement of a capability.
+@derive(Eq, Show)
+pub struct Requirement {
+    pub capability: str
+    pub name: str
+    pub change: Change
+    pub scenarios: Vec<str>
+}
+
+/// What a change does with a requirement. Main specs, which have no such sections, count as `Added`.
+@derive(Copy, Eq, Show)
+pub enum Change { Added, Modified, Removed }
+
+priv fn after(line: str, prefix: str) -> Option<str> {
+    if line.starts_with(prefix) { .Some(line[prefix.len()..].trim().clone()) } else { .None }
+}
+
+/// The requirements in the text of `<capability>/spec.md`.
+pub fn read_spec(capability: str, markdown: str) -> Vec<Requirement> {
+    let out: Vec<Requirement> = []
+    let change: Change = .Added
+    let fenced = false
+    for line in markdown.lines() {
+        if line.starts_with("```") { fenced = !fenced }
+        if fenced { continue }
+        if line.starts_with("## ") {
+            change = if line.starts_with("## MODIFIED") {
+                .Modified
+            } else if line.starts_with("## REMOVED") {
+                .Removed
+            } else {
+                .Added
+            }
+        }
+        if after(line, "### Requirement:") is .Some(name) {
+            out.push(Requirement { capability: capability.clone(), name, change, scenarios: [] })
+        }
+        if after(line, "#### Scenario:") is .Some(name) {
+            if !out.is_empty() {
+                let last = out.len() - 1
+                out[last].scenarios.push(name)
+            }
+        }
+    }
+    out
+}
+
+/// The requirements in force once `changes` is applied to `main`: a modified requirement replaces
+/// the old one, and a removed one is gone.
+pub fn apply(main: Vec<Requirement>, changes: Vec<Requirement>) -> Vec<Requirement> {
+    let out: Vec<Requirement> = []
+    for m in main {
+        let replaced = changes.any({ c => c.change != .Added && c.capability == m.capability && c.name == m.name })
+        if !replaced { out.push(m.clone()) }
+    }
+    for c in changes { if c.change != .Removed { out.push(c.clone()) } }
+    out
+}

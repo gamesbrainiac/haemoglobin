@@ -1,0 +1,68 @@
+/// Splits a Cucumber Expression into tokens. Offsets count code points from 0, and an escaped
+/// character counts its backslash.
+namespace haemo.engine
+
+@derive(Copy, Eq, Show)
+pub enum TokenKind {
+    Start
+    End
+    Space
+    OpenOptional
+    CloseOptional
+    OpenParameter
+    CloseParameter
+    Slash
+    Text
+}
+
+@derive(Eq, Show)
+pub struct Token {
+    pub kind: TokenKind
+    /// The text with its escapes removed.
+    pub text: str
+    pub from: u64
+    pub to: u64
+}
+
+priv fn kind_of_char(c: u32) -> TokenKind {
+    if c == ' ' { return .Space }
+    if c == '(' { return .OpenOptional }
+    if c == ')' { return .CloseOptional }
+    if c == '{' { return .OpenParameter }
+    if c == '}' { return .CloseParameter }
+    if c == '/' { return .Slash }
+    .Text
+}
+
+/// The tokens of `source`, between a `Start` and an `End`.
+pub fn tokenize(source: str) -> Vec<Token> fails { ExpressionError } {
+    let out: Vec<Token> = [Token { kind: .Start, text: "", from: 0, to: 0 }]
+    let at: u64 = 0
+    let escaping = false
+    for c in source.chars() {
+        let from = if escaping { at - 1 } else { at }
+        at += 1
+        if !escaping && c == '\\' {
+            escaping = true
+            continue
+        }
+        let kind = kind_of_char(c)
+        if escaping {
+            if kind == .Text && c != '\\' { fail cannot_escape(source, at - 1) }
+            kind = .Text
+            escaping = false
+        }
+        let last = out.len() - 1
+        if out[last].kind == kind && (kind == .Text || kind == .Space) {
+            std.text.push_char(mut out[last].text, c)
+            out[last].to = at
+        } else {
+            let text = ""
+            std.text.push_char(mut text, c)
+            out.push(Token { kind, text, from, to: at })
+        }
+    }
+    if escaping { fail cannot_escape_end(source, at - 1) }
+    out.push(Token { kind: .End, text: "", from: at, to: at })
+    out
+}

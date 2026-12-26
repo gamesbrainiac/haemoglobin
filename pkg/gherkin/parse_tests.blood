@@ -1,0 +1,79 @@
+namespace haemo.gherkin
+
+/// Parses `source` and returns its feature. Fails the test if there is none.
+priv fn feature_of(source: str) -> Feature fails { Invalid, NotFound } {
+    let doc = parse(source)?
+    match move doc.feature {
+        .Some(f) => f,
+        .None => fail NotFound {},
+    }
+}
+
+test "[gherkin-parsing] Minimal feature" {
+    let f = feature_of("Feature: Tea\n\n  Scenario: Brew\n    Given a pot\n")?
+    assert f.name == "Tea" && f.at == Pos { line: 1, column: 1 }
+    assert f.scenarios.len() == 1
+    let s = f.scenarios[0].clone()
+    assert s.name == "Brew" && s.at == Pos { line: 3, column: 3 }
+    assert s.steps.len() == 1
+    assert s.steps[0].text == "a pot" && s.steps[0].at == Pos { line: 4, column: 5 }
+    assert s.steps[0].keyword == "Given " && s.steps[0].kind == .Context
+}
+
+test "[gherkin-parsing] Rules group scenarios" {
+    let f = feature_of("Feature: f\n  Rule: one\n    Scenario: a\n      Given x\n\n  @t\n  Rule: two\n    Scenario: b\n    Scenario: c\n")?
+    assert f.scenarios.is_empty()
+    assert f.rules.len() == 2
+    assert f.rules[0].name == "one" && f.rules[0].scenarios.len() == 1 && f.rules[0].scenarios[0].name == "a"
+    assert f.rules[0].tags.is_empty()
+    assert f.rules[1].name == "two" && f.rules[1].scenarios.len() == 2
+    assert f.rules[1].scenarios[0].name == "b" && f.rules[1].scenarios[1].name == "c"
+    assert f.rules[1].tags.len() == 1
+}
+
+test "[gherkin-parsing] Keyword synonyms" {
+    let f = feature_of("Ability: f\n  Example: a\n    Given x\n  Scenario Template: b\n    Given <n>\n    Scenarios: some\n      | n |\n      | 1 |\n")?
+    assert f.keyword == "Ability"
+    assert f.scenarios.len() == 2
+    assert f.scenarios[0].keyword == "Example" && !f.scenarios[0].is_outline()
+    assert f.scenarios[1].is_outline()
+    assert f.scenarios[1].examples.len() == 1
+    let e = f.scenarios[1].examples[0].clone()
+    assert e.keyword == "Scenarios" && e.name == "some" && e.rows.len() == 1
+}
+
+test "[gherkin-parsing] Comments and blank lines" {
+    let doc = parse("Feature: f\n  Scenario: a\n    Given x\n\n    # note\n    When y\n")?
+    let .Some(f) = doc.feature else { std.test.fail_msg("no feature"); return }
+    let steps = f.scenarios[0].steps.clone()
+    assert steps.len() == 2
+    assert steps[0].text == "x" && steps[0].at.line == 3
+    assert steps[1].text == "y" && steps[1].at.line == 6
+    assert doc.comments == [Comment { line: 5, text: "    # note" }]
+}
+
+test "[gherkin-parsing] Windows line endings" {
+    let unix = "@t\nFeature: f\n  About it\n\n  Scenario: a\n    Given x\n      \"\"\"\n      one\n\n      two\n      \"\"\"\n    And y\n      | a |\n"
+    assert parse(unix)? == parse(unix.replace("\n", "\r\n"))?
+}
+
+test "[gherkin-parsing] Empty file" {
+    for source in ["", "\n\n", "# only a comment\n"] {
+        assert parse(source)?.feature.is_none()
+    }
+}
+
+test "descriptions keep their lines and leave out comments" {
+    let f = feature_of("Feature: f\n\n  One\n  # no\n\n  Given two\n\n  Scenario: a\n    Then text\n")?
+    assert f.description == "  One\n\n  Given two"
+    assert f.scenarios[0].description == ""
+}
+
+test "tags belong to what follows them" {
+    let f = feature_of("@f\nFeature: f\n\n  Background:\n    Given b\n\n  @s1 @s2\n  @s3\n  Scenario Outline: a\n    Given <n>\n\n    @e\n    Examples:\n      | n |\n\n  @r\n  Rule: r\n")?
+    assert f.tags.len() == 1 && f.tags[0].name == "@f"
+    assert f.background.is_some()
+    assert f.scenarios[0].tags.len() == 3
+    assert f.scenarios[0].examples[0].tags[0].name == "@e"
+    assert f.rules[0].tags[0].name == "@r"
+}

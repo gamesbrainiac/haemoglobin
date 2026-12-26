@@ -1,0 +1,136 @@
+/// Problems with an expression, worded as Cucumber words them.
+namespace haemo.engine
+
+@derive(Eq)
+pub struct ExpressionError {
+    pub expression: str
+    /// The part at fault, as code point offsets from 0.
+    pub from: u64
+    pub to: u64
+    pub problem: str
+    pub hint: str
+    /// For an unknown parameter type, the types that exist.
+    pub known: Vec<str>
+}
+
+/// Cucumber's message: the column, the expression with the part at fault marked, and the hint.
+pub fn ExpressionError.message(e: ExpressionError) -> str {
+    let marks = " ".repeat(e.from)
+    marks.push("^")
+    if e.from + 1 < e.to {
+        marks.push("-".repeat(e.to - e.from - 2))
+        marks.push("^")
+    }
+    "This Cucumber Expression has a problem at column ${e.from + 1}:\n\n${e.expression}\n$marks\n${e.problem}.\n${e.hint}"
+}
+
+/// The message, and for an unknown type the types that exist.
+impl std.Show for ExpressionError {
+    fn show(x: ExpressionError, mut s: str) {
+        s.push(x.message())
+        if !x.known.is_empty() {
+            s.push("\nThe known types are ")
+            s.push(std.text.join(["{$name}" for name in x.known], ", "))
+        }
+    }
+}
+
+priv fn problem(expression: str, from: u64, to: u64, text: str, hint: str) -> ExpressionError {
+    ExpressionError {
+        expression: expression.clone(),
+        from,
+        to,
+        problem: text.clone(),
+        hint: hint.clone(),
+        known: [],
+    }
+}
+
+priv fn cannot_escape(expression: str, at: u64) -> ExpressionError {
+    problem(
+        expression, at, at + 1,
+        r"Only the characters '{', '}', '(', ')', '\', '/' and whitespace can be escaped",
+        r"If you did mean to use an '\' you can use '\\' to escape it",
+    )
+}
+
+priv fn cannot_escape_end(expression: str, at: u64) -> ExpressionError {
+    problem(expression, at, at + 1, "The end of line can not be escaped", r"You can use '\\' to escape the '\'")
+}
+
+priv fn never_closed(expression: str, open: Token) -> ExpressionError {
+    let optional = open.kind == .OpenOptional
+    let close = if optional { ")" } else { "}" }
+    let purpose = if optional { "optional text" } else { "a parameter" }
+    problem(
+        expression, open.from, open.to,
+        "The '${open.text}' does not have a matching '$close'",
+        "If you did not intend to use $purpose you can use '\\${open.text}' to escape the $purpose",
+    )
+}
+
+priv fn alternation_in_optional(expression: str, at: Token) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        "An alternation can not be used inside an optional",
+        r"If you did not mean to use an alternation you can use '\/' to escape the '/'. Otherwise rephrase your expression or consider using a regular expression instead.",
+    )
+}
+
+priv fn bad_parameter_name(expression: str, at: Token) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        r"Parameter names may not contain '{', '}', '(', ')', '\' or '/'",
+        "Did you mean to use a regular expression?",
+    )
+}
+
+priv fn empty_optional(expression: str, at: Node) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        "An optional must contain some text",
+        r"If you did not mean to use an optional you can use '\(' to escape the '('",
+    )
+}
+
+priv fn parameter_in_optional(expression: str, at: Node) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        "An optional may not contain a parameter type",
+        r"If you did not mean to use an parameter type you can use '\{' to escape the '{'",
+    )
+}
+
+priv fn optional_in_optional(expression: str, at: Node) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        "An optional may not contain an other optional",
+        r"If you did not mean to use an optional type you can use '\(' to escape the '('. For more complicated expressions consider using a regular expression instead.",
+    )
+}
+
+priv fn empty_alternative(expression: str, at: Node) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        "Alternative may not be empty",
+        r"If you did not mean to use an alternative you can use '\/' to escape the '/'",
+    )
+}
+
+priv fn only_optionals(expression: str, at: Node) -> ExpressionError {
+    problem(
+        expression, at.from, at.to,
+        "An alternative may not exclusively contain optionals",
+        r"If you did not mean to use an optional you can use '\(' to escape the '('",
+    )
+}
+
+priv fn unknown_type(expression: str, at: Node, name: str, known: Vec<str>) -> ExpressionError {
+    let e = problem(
+        expression, at.from, at.to,
+        "Undefined parameter type '$name'",
+        "Please register a ParameterType for '$name'",
+    )
+    e.known = known.clone()
+    e
+}

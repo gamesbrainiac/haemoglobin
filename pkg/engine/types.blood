@@ -1,0 +1,81 @@
+/// The parameter types an expression can name.
+namespace haemo.engine
+
+/// A named set of regular expressions. The type matches where any of them does.
+@derive(Eq, Show)
+pub struct ParameterType {
+    pub name: str
+    pub patterns: Vec<str>
+    /// How many groups the patterns capture, all together.
+    priv groups: u64
+    priv builtin: bool
+}
+
+/// Why a custom type was refused.
+@derive(Eq)
+pub struct TypeError {
+    pub name: str
+    pub problem: str
+}
+
+/// `parameter type 'colour': problem`.
+impl std.Show for TypeError {
+    fn show(x: TypeError, mut s: str) { s.push("parameter type '${x.name}': ${x.problem}") }
+}
+
+/// The types known to the expressions of a project.
+@derive(Eq, Show)
+pub struct Types { priv all: Vec<ParameterType> }
+
+/// The built-in types: `{int}`, `{float}`, `{word}`, `{string}` and the anonymous `{}`.
+pub fn Types.new() -> Types {
+    Types {
+        all: [
+            builtin("int", [r"-?\d+", r"\d+"], 0),
+            builtin("float", [r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:[E][+-]?\d+)?"], 0),
+            builtin("word", [r"[^\s]+"], 0),
+            builtin("string", [r#""([^"\\]*(\\.[^"\\]*)*)"|'([^'\\]*(\\.[^'\\]*)*)'"#], 4),
+            builtin("", [".*"], 0),
+        ],
+    }
+}
+
+priv fn builtin(name: str, patterns: Vec<str>, groups: u64) -> ParameterType {
+    ParameterType { name: name.clone(), patterns: patterns.clone(), groups, builtin: true }
+}
+
+/// Adds a custom type. Its name must be new, and `regex` must accept its patterns.
+pub fn Types.add(mut t: Types, name: str, patterns: Vec<str>) fails { TypeError } {
+    if t.find(name) is .Some(_) {
+        fail TypeError { name: name.clone(), problem: "there is already a type with this name" }
+    }
+    for c in name.chars() {
+        let bad = "{}()[]\\/$.|?*+".chars()
+        for b in bad {
+            if b == c {
+                fail TypeError { name: name.clone(), problem: r"the name may not contain any of {}()[]\/$.|?*+" }
+            }
+        }
+    }
+    if patterns.is_empty() { fail TypeError { name: name.clone(), problem: "it needs at least one pattern" } }
+    let groups: u64 = 0
+    for p in patterns {
+        try {
+            // On its own, so that a pattern such as `a)(b` cannot borrow our parentheses.
+            let matcher = regex.Matcher.compile(p, regex.CompileOptions { budget: .Runtime })?
+            groups += matcher.capture_names().len()
+        } catch {
+            regex.Refused { why, .. } => fail TypeError { name: name.clone(), problem: "the pattern /$p/ is not supported: $why" },
+        }
+    }
+    t.all.push(ParameterType { name: name.clone(), patterns: patterns.clone(), groups, builtin: false })
+}
+
+/// The type called `name`.
+pub fn Types.find(t: Types, name: str) -> Option<ParameterType> {
+    for x in t.all { if x.name == name { return .Some(x.clone()) } }
+    .None
+}
+
+/// The name of every type, in the order added.
+pub fn Types.names(t: Types) -> Vec<str> { [x.name.clone() for x in t.all] }

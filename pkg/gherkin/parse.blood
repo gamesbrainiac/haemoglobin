@@ -1,0 +1,284 @@
+/// The parser: one function for each construct, over the classified lines.
+///
+/// An unexpected line is reported and skipped, and the function that met it carries on, so one run
+/// finds every error.
+namespace haemo.gherkin
+
+struct Parser {
+    lines: Vec<Line>
+    /// The current line. The last line is always `End`, and nothing moves past it.
+    at: u64
+    comments: Vec<Comment>
+    errors: Vec<SyntaxError>
+}
+
+/// Parses a feature file.
+pub fn parse(source: str) -> Document fails { Invalid } {
+    let p = Parser { lines: classify_all(source), at: 0, comments: [], errors: [] }
+    let feature = read_feature(mut p)
+    if !p.errors.is_empty() {
+        p.errors.sort_by { a, b =>
+            if a.at.line == b.at.line { a.at.column.cmp(b.at.column) } else { a.at.line.cmp(b.at.line) }
+        }
+        fail Invalid { errors: p.errors.clone() }
+    }
+    Document { feature, comments: p.comments.clone() }
+}
+
+priv fn kind(p: Parser) -> LineKind { p.lines[p.at].kind }
+
+/// Reports the current line and moves past it. `expected` says what could have been there.
+priv fn unexpected(mut p: Parser, expected: str) {
+    let line = p.lines[p.at].clone()
+    let got = if line.kind == .End { "the end of the file" } else { "'${trim(line.text)}'" }
+    p.errors.push(SyntaxError { at: line.at, message: "expected $expected, got $got" })
+    if line.kind != .End { p.at += 1 }
+}
+
+/// Moves past blank lines and comments, keeping the comments.
+priv fn skip_blank(mut p: Parser) {
+    loop {
+        match kind(p) {
+            .Blank => {}
+            .Comment | .Language => keep_comment(mut p),
+            _ => break,
+        }
+        p.at += 1
+    }
+}
+
+priv fn keep_comment(mut p: Parser) {
+    let c = Comment { line: p.lines[p.at].at.line, text: p.lines[p.at].raw.clone() }
+    p.comments.push(c)
+}
+
+/// Free text under a title. It runs up to a line of a kind in `stops`; any other line is text, even
+/// if it would mean something elsewhere. Comments are left out of it.
+priv fn read_description(mut p: Parser, stops: Vec<LineKind>) -> str {
+    while kind(p) == .Blank { p.at += 1 }
+    let out: Vec<str> = []
+    let used: u64 = 0
+    while kind(p) != .End && !stops.contains(kind(p)) {
+        match kind(p) {
+            .Comment | .Language => keep_comment(mut p),
+            k => {
+                out.push(p.lines[p.at].raw.clone())
+                if k != .Blank { used = out.len() }
+            }
+        }
+        p.at += 1
+    }
+    out.truncate(used)
+    std.text.join(out, "\n")
+}
+
+/// The tag lines from the current line on, and the blank lines and comments among them.
+priv fn read_tags(mut p: Parser) -> Vec<Tag> {
+    let out: Vec<Tag> = []
+    skip_blank(mut p)
+    while kind(p) == .Tags {
+        let line = p.lines[p.at].clone()
+        for t in tags_of(line, mut p.errors) { out.push(t.clone()) }
+        p.at += 1
+        skip_blank(mut p)
+    }
+    out
+}
+
+/// The kind of the first line that is not a tag, a comment or blank: what the tags here belong to.
+priv fn kind_after_tags(p: Parser) -> LineKind {
+    let i = p.at
+    loop {
+        match p.lines[i].kind {
+            .Blank | .Comment | .Language | .Tags => { i += 1 }
+            k => { return k }
+        }
+    }
+}
+
+priv fn read_feature(mut p: Parser) -> Option<Feature> {
+    let started = false
+    loop {
+        // Only the first language line counts, and only above the tags.
+        while !started && kind(p) is .Blank | .Comment {
+            if kind(p) == .Comment { keep_comment(mut p) }
+            p.at += 1
+        }
+        if !started && kind(p) == .Language {
+            let line = p.lines[p.at].clone()
+            if line.rest != "en" {
+                p.errors.push(SyntaxError {
+                    at: line.at,
+                    message: "only English keywords are supported, not the language '${line.rest}'",
+                })
+                return .None
+            }
+            started = true
+            p.at += 1
+        }
+        if kind_after_tags(p) == .Feature { break }
+        if kind(p) == .End && !started { return .None }
+        if kind(p) is .Tags | .Blank | .Comment | .Language {
+            started = true
+            let _ = read_tags(mut p)
+        }
+        if kind(p) == .Feature { break }
+        unexpected(mut p, if started { "tags or a feature" } else { "tags, a feature or a language comment" })
+        if kind(p) == .End { return .None }
+    }
+    let tags = read_tags(mut p)
+    let line = p.lines[p.at].clone()
+    p.at += 1
+    let description = read_description(mut p, [.Background, .Tags, .Scenario, .Rule])
+    let background = read_background(mut p)
+    let body = read_scenarios(mut p, false)
+    let rules: Vec<Rule> = []
+    let rule_tags = body.1.clone()
+    while kind(p) == .Rule {
+        let title = p.lines[p.at].clone()
+        p.at += 1
+        let text = read_description(mut p, [.Background, .Tags, .Scenario, .Rule])
+        let rule_background = read_background(mut p)
+        let inner = read_scenarios(mut p, true)
+        rules.push(Rule {
+            at: title.at,
+            tags: rule_tags,
+            keyword: title.keyword.clone(),
+            name: title.rest.clone(),
+            description: text,
+            background: rule_background,
+            scenarios: inner.0.clone(),
+        })
+        rule_tags = inner.1.clone()
+    }
+    .Some(Feature {
+        at: line.at,
+        tags,
+        keyword: line.keyword.clone(),
+        name: line.rest.clone(),
+        description,
+        background,
+        scenarios: body.0.clone(),
+        rules,
+    })
+}
+
+priv fn read_background(mut p: Parser) -> Option<Background> {
+    if kind(p) != .Background { return .None }
+    let line = p.lines[p.at].clone()
+    p.at += 1
+    let description = read_description(mut p, [.Step, .Tags, .Scenario, .Rule])
+    let steps = read_steps(mut p, false)
+    .Some(Background {
+        at: line.at,
+        keyword: line.keyword.clone(),
+        name: line.rest.clone(),
+        description,
+        steps,
+    })
+}
+
+/// The scenarios of a feature or rule. It stops at a rule or the end, and also returns the tags it
+/// read on the way, which belong to that rule.
+priv fn read_scenarios(mut p: Parser, in_rule: bool) -> (Vec<Scenario>, Vec<Tag>) {
+    let out: Vec<Scenario> = []
+    loop {
+        let tags = read_tags(mut p)
+        while !(kind(p) is .Scenario | .Rule | .End) {
+            unexpected(mut p, "tags, a scenario or a rule")
+            for t in read_tags(mut p) { tags.push(t.clone()) }
+        }
+        match kind(p) {
+            .Scenario => out.push(read_scenario(mut p, tags)),
+            .Rule => { return (out, tags) }
+            _ => {
+                if !tags.is_empty() {
+                    unexpected(mut p, if in_rule { "a scenario or a rule after the tags" } else { "more tags, a scenario or a rule" })
+                }
+                return (out, [])
+            }
+        }
+    }
+}
+
+priv fn read_scenario(mut p: Parser, tags: Vec<Tag>) -> Scenario {
+    let line = p.lines[p.at].clone()
+    p.at += 1
+    let description = read_description(mut p, [.Step, .Tags, .Examples, .Scenario, .Rule])
+    let steps = read_steps(mut p, true)
+    let examples: Vec<Examples> = []
+    while kind(p) == .Examples || (kind(p) == .Tags && kind_after_tags(p) == .Examples) {
+        examples.push(read_examples(mut p))
+    }
+    Scenario {
+        at: line.at,
+        tags: tags.clone(),
+        keyword: line.keyword.clone(),
+        name: line.rest.clone(),
+        description,
+        steps,
+        examples,
+    }
+}
+
+priv fn read_examples(mut p: Parser) -> Examples {
+    let tags = read_tags(mut p)
+    let line = p.lines[p.at].clone()
+    p.at += 1
+    let description = read_description(mut p, [.TableRow, .Tags, .Examples, .Scenario, .Rule])
+    let table = read_table(mut p)
+    skip_blank(mut p)
+    while !(kind(p) is .Tags | .Examples | .Scenario | .Rule | .End) {
+        unexpected(mut p, "a table row, tags, examples, a scenario or a rule")
+        skip_blank(mut p)
+    }
+    let header = table.get_cloned(0)
+    let rows = if table.is_empty() { [] } else { table.slice(1, table.len()) }
+    Examples {
+        at: line.at,
+        tags,
+        keyword: line.keyword.clone(),
+        name: line.rest.clone(),
+        description,
+        header,
+        rows,
+    }
+}
+
+/// Steps up to the next tag, examples, scenario, rule or the end.
+priv fn read_steps(mut p: Parser, examples_may_follow: bool) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let after = if examples_may_follow { "tags, examples, a scenario or a rule" } else { "tags, a scenario or a rule" }
+    loop {
+        skip_blank(mut p)
+        match kind(p) {
+            .Step => out.push(read_step(mut p)),
+            .Tags | .Scenario | .Rule | .End => { return out }
+            .Examples if examples_may_follow => { return out }
+            _ => {
+                let takes_argument = !out.is_empty() && out[out.len() - 1].argument == .None
+                let step = if takes_argument { "a step, a doc string, a table" } else { "a step" }
+                unexpected(mut p, "$step, $after")
+            }
+        }
+    }
+}
+
+/// A step and its doc string or table.
+priv fn read_step(mut p: Parser) -> Step {
+    let line = p.lines[p.at].clone()
+    p.at += 1
+    skip_blank(mut p)
+    let argument: Argument = match kind(p) {
+        .DocString => .Doc(read_doc_string(mut p)),
+        .TableRow => .Table(read_table(mut p)),
+        _ => .None,
+    }
+    Step {
+        at: line.at,
+        keyword: line.keyword.clone(),
+        kind: step_kind(line.keyword),
+        text: line.rest.clone(),
+        argument,
+    }
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Sync the active OpenSpec tasks with haemoglobin.board.md, in both directions.
+# Uses the sync tool from a built checkout of gamesbrainiac/boardy.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+boardy_home=${BOARDY_HOME:-$HOME/Code/boardy}
+tool=$boardy_home/tools/openspec-board-sync/src/cli.ts
+[ -f "$tool" ] || { echo "board-sync: no Boardy checkout at $boardy_home; set BOARDY_HOME" >&2; exit 2; }
+cd "$boardy_home"
+exec node --import tsx "$tool" --root "$root" --board "$root/haemoglobin.board.md" "$@"

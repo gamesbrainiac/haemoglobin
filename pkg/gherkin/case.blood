@@ -1,0 +1,190 @@
+/// Runnable cases: scenarios with their backgrounds, example values and tags worked in.
+namespace haemo.gherkin
+
+/// One runnable scenario, or one example row of an outline.
+@derive(Eq, Show)
+pub struct Case {
+    pub feature: str
+    /// The name of the rule it is in.
+    pub rule: Option<str>
+    pub name: str
+    /// The feature's tags, then the rule's, the scenario's and the examples', each once.
+    pub tags: Vec<str>
+    /// The background steps come first.
+    pub steps: Vec<CaseStep>
+    /// True when the scenario has no steps of its own. Its backgrounds are then left out too.
+    pub empty: bool
+    /// The line of the scenario.
+    pub line: u64
+    /// The line of the example row, for an outline.
+    pub row_line: Option<u64>
+}
+
+@derive(Eq, Show)
+pub struct CaseStep {
+    pub at: Pos
+    pub keyword: str
+    /// Like `Step.kind`, but `And` and `But` take the kind of the step before them.
+    pub kind: StepKind
+    /// The text to run, with example values filled in.
+    pub text: str
+    /// The text as written, with its placeholders.
+    pub original: str
+    /// The argument with example values filled in.
+    pub argument: Argument
+}
+
+/// The cases of a document, in the order written.
+pub fn expand(doc: Document) -> Vec<Case> fails { Invalid } {
+    let errors: Vec<SyntaxError> = []
+    let out: Vec<Case> = []
+    if doc.feature is .Some(f) {
+        let shared = steps_of(f.background)
+        let tags: Vec<str> = []
+        add_tags(mut tags, f.tags)
+        let place = Place { feature: f.name.clone(), rule: .None, tags, background: shared }
+        for s in f.scenarios { expand_scenario(place, s, mut out, mut errors) }
+        for r in f.rules {
+            let inner = place.clone()
+            inner.rule = .Some(r.name.clone())
+            add_tags(mut inner.tags, r.tags)
+            for step in steps_of(r.background) { inner.background.push(step.clone()) }
+            for s in r.scenarios { expand_scenario(inner, s, mut out, mut errors) }
+        }
+    }
+    if !errors.is_empty() { fail Invalid { errors } }
+    out
+}
+
+/// What a scenario inherits from where it is written.
+struct Place {
+    feature: str
+    rule: Option<str>
+    tags: Vec<str>
+    background: Vec<Step>
+}
+
+priv fn steps_of(b: Option<Background>) -> Vec<Step> {
+    if b is .Some(x) { x.steps.clone() } else { [] }
+}
+
+priv fn add_tags(mut names: Vec<str>, tags: Vec<Tag>) {
+    for t in tags {
+        if !names.contains(t.name) { names.push(t.name.clone()) }
+    }
+}
+
+priv fn expand_scenario(place: Place, s: Scenario, mut out: Vec<Case>, mut errors: Vec<SyntaxError>) {
+    let tags = place.tags.clone()
+    add_tags(mut tags, s.tags)
+    if s.examples.is_empty() {
+        let none = Row { at: s.at, cells: [] }
+        out.push(build(place, s, tags, none, none, .None))
+        return
+    }
+    for e in s.examples {
+        let .Some(header) = e.header else { continue }
+        check_placeholders(s, header, mut errors)
+        let all_tags = tags.clone()
+        add_tags(mut all_tags, e.tags)
+        for row in e.rows {
+            out.push(build(place, s, all_tags, header, row, .Some(row.at.line)))
+        }
+    }
+}
+
+priv fn build(place: Place, s: Scenario, tags: Vec<str>, header: Row, row: Row, row_line: Option<u64>) -> Case {
+    let steps: Vec<CaseStep> = []
+    let last: StepKind = .Unknown
+    let nothing = Row { at: s.at, cells: [] }
+    if !s.steps.is_empty() {
+        // Background steps are run as written, even if they look like they have a placeholder.
+        for step in place.background { steps.push(case_step(step, nothing, nothing, mut last)) }
+        for step in s.steps { steps.push(case_step(step, header, row, mut last)) }
+    }
+    Case {
+        feature: place.feature.clone(),
+        rule: place.rule.clone(),
+        name: fill(s.name, header, row),
+        tags: tags.clone(),
+        steps,
+        empty: s.steps.is_empty(),
+        line: s.at.line,
+        row_line,
+    }
+}
+
+priv fn case_step(step: Step, header: Row, row: Row, mut last: StepKind) -> CaseStep {
+    if step.kind != .Conjunction { last = step.kind }
+    let argument: Argument = match step.argument {
+        .None => .None,
+        .Doc(d) => .Doc(DocString {
+            at: d.at,
+            media_type: fill(d.media_type, header, row),
+            content: fill(d.content, header, row),
+            delimiter: d.delimiter.clone(),
+        }),
+        .Table(rows) => .Table([fill_row(r, header, row) for r in rows]),
+    }
+    CaseStep {
+        at: step.at,
+        keyword: step.keyword.clone(),
+        kind: last,
+        text: fill(step.text, header, row),
+        original: step.text.clone(),
+        argument,
+    }
+}
+
+priv fn fill_row(r: Row, header: Row, values: Row) -> Row {
+    Row { at: r.at, cells: [Cell { at: c.at, value: fill(c.value, header, values) } for c in r.cells] }
+}
+
+/// `text` with each `<column>` replaced by that column's value. Columns are taken from left to
+/// right, as in Cucumber, so a value that holds a later placeholder has it replaced too.
+priv fn fill(text: str, header: Row, row: Row) -> str {
+    let out = text.clone()
+    for i in 0..header.cells.len() {
+        out = out.replace("<${header.cells[i].value}>", row.cells[i].value)
+    }
+    out
+}
+
+/// The names in `<name>` placeholders. `a < b` and `<>` are not placeholders.
+priv fn placeholders(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let open: Option<u64> = .None
+    for i in 0..text.len() {
+        if text.byte(i) == '<' {
+            open = .Some(i + 1)
+        } else if text.byte(i) == '>' {
+            if open is .Some(from) {
+                let name = text[from..i].clone()
+                if !name.is_empty() && trim(name) == name { out.push(name) }
+            }
+            open = .None
+        }
+    }
+    out
+}
+
+/// Reports each step whose text or table names a column that the examples do not have. Doc strings
+/// are not checked, because XML and HTML in them look the same as placeholders.
+priv fn check_placeholders(s: Scenario, header: Row, mut errors: Vec<SyntaxError>) {
+    let columns = [c.value.clone() for c in header.cells]
+    for step in s.steps {
+        let used = placeholders(step.text)
+        if step.argument is .Table(rows) {
+            for r in rows { for c in r.cells { for name in placeholders(c.value) { used.push(name.clone()) } } }
+        }
+        for name in used {
+            if columns.contains(name) { continue }
+            let known = std.text.join(columns, ", ")
+            let e = SyntaxError {
+                at: step.at,
+                message: "the examples table on line ${header.at.line} has no column for <$name>; it has: $known",
+            }
+            if !errors.contains(e) { errors.push(e) }
+        }
+    }
+}

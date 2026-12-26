@@ -1,0 +1,7 @@
+Package {
+    name: "haemo.engine"
+    caps: []
+    test_caps: [.Fs]
+    deps: [Dep { name: "regex", source: .Blood, caps: [] }]
+    test_deps: [Dep { name: "yaml", source: .Blood, caps: [] }]
+}

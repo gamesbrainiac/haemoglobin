@@ -1,0 +1,193 @@
+/// Sorts the lines of a feature file by what they start with.
+namespace haemo.gherkin
+
+/// What a line could be. Whether it is one depends on where it is: inside a doc string or a
+/// description, the parser treats most kinds as plain text.
+@derive(Copy, Eq, Show)
+pub enum LineKind {
+    Blank
+    Comment
+    /// `# language: xx`
+    Language
+    Tags
+    Feature
+    Rule
+    Background
+    Scenario
+    Examples
+    Step
+    DocString
+    TableRow
+    Text
+    End
+}
+
+/// A classified line. `keyword` and `rest` are set for the kinds that have a keyword, and `rest`
+/// also holds the language and the media type.
+@derive(Eq, Show)
+pub struct Line {
+    pub kind: LineKind
+    pub at: Pos
+    /// The whole line, without its line ending.
+    pub raw: str
+    /// `raw` without leading white space.
+    pub text: str
+    pub keyword: str
+    pub rest: str
+}
+
+struct Title { keyword: str, kind: LineKind }
+
+priv fn titles() -> Vec<Title> {
+    [
+        Title { keyword: "Feature", kind: .Feature },
+        Title { keyword: "Business Need", kind: .Feature },
+        Title { keyword: "Ability", kind: .Feature },
+        Title { keyword: "Rule", kind: .Rule },
+        Title { keyword: "Background", kind: .Background },
+        Title { keyword: "Example", kind: .Scenario },
+        Title { keyword: "Scenario", kind: .Scenario },
+        Title { keyword: "Scenario Outline", kind: .Scenario },
+        Title { keyword: "Scenario Template", kind: .Scenario },
+        Title { keyword: "Examples", kind: .Examples },
+        Title { keyword: "Scenarios", kind: .Examples },
+    ]
+}
+
+priv fn step_keywords() -> Vec<str> { ["* ", "Given ", "When ", "Then ", "And ", "But "] }
+
+priv fn step_kind(keyword: str) -> StepKind {
+    if keyword == "Given " { return .Context }
+    if keyword == "When " { return .Action }
+    if keyword == "Then " { return .Outcome }
+    if keyword == "* " { return .Unknown }
+    .Conjunction
+}
+
+/// The language named by `# language: xx`, if `text` is such a line.
+priv fn language_of(text: str) -> Option<str> {
+    if !text.starts_with("#") { return .None }
+    let body = trim(text[1..])
+    if !body.starts_with("language") { return .None }
+    let after = trim_start(body["language".len()..])
+    if !after.starts_with(":") { return .None }
+    let name = trim(after[1..])
+    if name.is_empty() { return .None }
+    for c in name.chars() {
+        let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        if !letter && c != '-' && c != '_' { return .None }
+    }
+    .Some(name)
+}
+
+/// Classifies one line. `number` is its line number, counted from 1.
+pub fn classify(raw: str, number: u64) -> Line {
+    let text = trim_start(raw)
+    let indent = count_chars(raw) - count_chars(text)
+    let line = Line {
+        kind: .Text,
+        at: Pos { line: number, column: indent + 1 },
+        raw: raw.clone(),
+        text: text.clone(),
+        keyword: "",
+        rest: "",
+    }
+    if text.is_empty() {
+        line.kind = .Blank
+        return line
+    }
+    if text.starts_with("#") {
+        if language_of(text) is .Some(name) {
+            line.kind = .Language
+            line.rest = name.clone()
+        } else {
+            line.kind = .Comment
+        }
+        return line
+    }
+    if text.starts_with("@") {
+        line.kind = .Tags
+        return line
+    }
+    if text.starts_with("|") {
+        line.kind = .TableRow
+        return line
+    }
+    if text.starts_with("\"\"\"") || text.starts_with("```") {
+        line.kind = .DocString
+        line.keyword = text[..3].clone()
+        line.rest = trim(text[3..])
+        return line
+    }
+    for t in titles() {
+        if text.starts_with("${t.keyword}:") {
+            line.kind = t.kind
+            line.keyword = t.keyword.clone()
+            line.rest = trim(text[t.keyword.len() + 1..])
+            return line
+        }
+    }
+    for k in step_keywords() {
+        if text.starts_with(k) {
+            line.kind = .Step
+            line.keyword = k.clone()
+            line.rest = trim(text[k.len()..])
+            return line
+        }
+    }
+    line
+}
+
+/// Classifies every line of `source`, which may use LF or CRLF, and adds an `End` line. One blank
+/// last line is dropped, as Cucumber does, so `End` comes straight after the last line of text.
+pub fn classify_all(source: str) -> Vec<Line> {
+    let rows = source.split("\n")
+    let out: Vec<Line> = []
+    for i in 0..rows.len() {
+        let row = rows[i].clone()
+        if i + 1 < rows.len() && row.ends_with("\r") { row = row[..row.len() - 1].clone() }
+        if i + 1 == rows.len() && trim(row).is_empty() { break }
+        out.push(classify(row, i + 1))
+    }
+    let end = Pos { line: out.len() + 1, column: 1 }
+    out.push(Line { kind: .End, at: end, raw: "", text: "", keyword: "", rest: "" })
+    out
+}
+
+/// The tags on a tag line. Text after white space and a `#` is a comment.
+priv fn tags_of(line: Line, mut errors: Vec<SyntaxError>) -> Vec<Tag> {
+    let text = line.text.clone()
+    let at: u64 = 0
+    let after_space = false
+    while at < text.len() {
+        let d = std.text.decode_char(text, at)
+        if after_space && d.c == '#' {
+            text = text[..at].clone()
+            break
+        }
+        after_space = is_space(d.c)
+        at += d.len
+    }
+    let out: Vec<Tag> = []
+    let column = line.at.column
+    let first = true
+    for part in text.split("@") {
+        // The text before the first `@` is empty, because the line starts with one.
+        if first {
+            first = false
+            continue
+        }
+        let name = trim(part)
+        let pos = Pos { line: line.at.line, column }
+        column += count_chars(part) + 1
+        if name.is_empty() { continue }
+        let spaced = part.starts_with(" ") || part.starts_with("\t")
+        for c in name.chars() { if is_space(c) { spaced = true } }
+        if spaced {
+            errors.push(SyntaxError { at: pos, message: "a tag may not contain white space: '@${trim(part)}'" })
+        } else {
+            out.push(Tag { at: pos, name: "@$name" })
+        }
+    }
+    out
+}

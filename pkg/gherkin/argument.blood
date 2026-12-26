@@ -1,0 +1,101 @@
+/// Doc strings and data tables, read from classified lines.
+namespace haemo.gherkin
+
+/// `raw` without its first `count` code points.
+priv fn drop_chars(raw: str, count: u64) -> str {
+    let at: u64 = 0
+    for _ in 0..count { at += std.text.decode_char(raw, at).len }
+    raw[at..].clone()
+}
+
+/// Reads the doc string that opens at the current line.
+priv fn read_doc_string(mut p: Parser) -> DocString {
+    let open = p.lines[p.at].clone()
+    let indent = open.at.column - 1
+    let body: Vec<str> = []
+    let closed = false
+    p.at += 1
+    while p.lines[p.at].kind != .End {
+        let line = p.lines[p.at].clone()
+        p.at += 1
+        if line.text.starts_with(open.keyword) {
+            closed = true
+            break
+        }
+        // A line indented less than the opening quotes loses the indentation it has.
+        let text = if line.at.column - 1 < indent { line.text.clone() } else { drop_chars(line.raw, indent) }
+        let escaped = if open.keyword == "```" { "\\`\\`\\`" } else { "\\\"\\\"\\\"" }
+        body.push(text.replace(escaped, open.keyword))
+    }
+    if !closed {
+        p.errors.push(SyntaxError {
+            at: open.at,
+            message: "this doc string is never closed: expected a line with ${open.keyword} before the end of the file",
+        })
+    }
+    DocString {
+        at: open.at,
+        media_type: open.rest.clone(),
+        content: std.text.join(body, "\n"),
+        delimiter: open.keyword.clone(),
+    }
+}
+
+/// The cells between the pipes of a table row. Text after the last pipe is not a cell.
+priv fn cells_of(line: Line) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    let cell = ""
+    let start: u64 = 0
+    let column = line.at.column
+    let first = true
+    let escaping = false
+    for c in line.text.chars() {
+        column += 1
+        if escaping {
+            escaping = false
+            if c == 'n' {
+                cell.push("\n")
+            } else {
+                if c != '|' && c != '\\' { cell.push("\\") }
+                std.text.push_char(mut cell, c)
+            }
+        } else if c == '\\' {
+            escaping = true
+        } else if c == '|' {
+            if !first {
+                let r = trim_range(cell, is_cell_space)
+                let skipped = if r.0 == cell.len() { 0 } else { count_chars(cell[..r.0]) }
+                let at = Pos { line: line.at.line, column: start + skipped }
+                out.push(Cell { at, value: cell[r.0..r.1].clone() })
+            }
+            first = false
+            cell = ""
+            start = column
+        } else {
+            std.text.push_char(mut cell, c)
+        }
+    }
+    out
+}
+
+/// Reads the table that starts at the current line. Blank lines and comments may separate rows.
+priv fn read_table(mut p: Parser) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    let uneven = false
+    skip_blank(mut p)
+    while p.lines[p.at].kind == .TableRow {
+        let line = p.lines[p.at].clone()
+        let cells = cells_of(line)
+        if !rows.is_empty() && !uneven && cells.len() != rows[0].cells.len() {
+            uneven = true
+            p.errors.push(SyntaxError {
+                at: line.at,
+                message: "expected ${rows[0].cells.len()} cells, as in the first row of the table, got ${cells.len()}",
+            })
+        }
+        rows.push(Row { at: line.at, cells })
+        p.at += 1
+        skip_blank(mut p)
+    }
+    rows
+}

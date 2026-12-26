@@ -1,0 +1,65 @@
+/// The command: reads the files, compares, and prints what is wrong.
+namespace haemo.trace
+
+@derive(cli.Command)
+pub struct Options {
+    @cli.Command(help: "The openspec directory", default: "openspec")
+    specs: str
+    @cli.Command(help: "A file with the output of `blood --json test --list`")
+    list: str
+    @cli.Command(help: "A file with more test titles, one to a line")
+    titles: Option<str>
+    @cli.Command(help: "A change to check together with the main specs")
+    change: Vec<str>
+}
+
+/// The requirements in every `<dir>/<capability>/spec.md`. A missing `dir` has none.
+priv fn read_dir(dir: str) -> Vec<Requirement> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<Requirement> = []
+    if !std.sys.Fs.exists(dir)? { return out }
+    for entry in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, std.path.join(entry.name, "spec.md"))
+        if !std.sys.Fs.exists(path)? { continue }
+        for r in read_spec(entry.name, std.sys.Fs.read_text(path)?) { out.push(r.clone()) }
+    }
+    out
+}
+
+/// Why the tool could not run, as opposed to what it found.
+@derive(Show)
+pub struct CannotCheck { pub why: str }
+
+/// The problems found, one to a line of output.
+pub fn check(o: Options) -> Vec<str> needs { std.sys.Fs } fails { CannotCheck } {
+    try {
+        let changes_dir = std.path.join(o.specs, "changes")
+        let chosen: Vec<Requirement> = []
+        for name in o.change {
+            let dir = std.path.join(changes_dir, name)
+            if !std.sys.Fs.exists(dir)? { fail CannotCheck { why: "there is no change called $name in $changes_dir" } }
+            for r in read_dir(std.path.join(dir, "specs"))? { chosen.push(r.clone()) }
+        }
+        let required = apply(read_dir(std.path.join(o.specs, "specs"))?, chosen)
+        let others: Vec<Requirement> = []
+        if std.sys.Fs.exists(changes_dir)? {
+            for entry in std.sys.Fs.list(changes_dir)? {
+                if entry.name == "archive" || o.change.contains(entry.name) { continue }
+                for r in read_dir(std.path.join(changes_dir, std.path.join(entry.name, "specs")))? {
+                    if r.change != .Removed { others.push(r.clone()) }
+                }
+            }
+        }
+        if required.is_empty() { fail CannotCheck { why: "there are no requirements in ${o.specs}" } }
+        let tests = listed_tests(std.sys.Fs.read_text(o.list)?)?
+        if o.titles is .Some(path) {
+            for line in std.sys.Fs.read_text(path)?.lines() { tests.push(line.clone()) }
+        }
+        problems(required, others, tests)
+    } catch {
+        CannotCheck { why } => fail CannotCheck { why },
+        std.sys.IoError { path, kind } => fail CannotCheck { why: "cannot read $path: $kind" },
+        std.Malformed { .. } => fail CannotCheck { why: "a file is not UTF-8 text" },
+        std.json.Bad { .. } => fail CannotCheck { why: "${o.list} is not JSON" },
+        NotFound { .. } => fail CannotCheck { why: "${o.list} is not the output of `blood --json test --list`" },
+    }
+}

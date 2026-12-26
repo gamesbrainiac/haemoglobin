@@ -1,0 +1,58 @@
+#!/bin/sh
+# Tests scripts/verify with fake `blood` and `openspec` commands. Prints the title of each test that
+# passes to stdout, for tools/trace, and problems to stderr.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/haemo-verify-test.XXXXXX") || exit 2
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/repo/scripts"
+cp "$root/scripts/verify" "$work/repo/scripts/verify"
+printf 'Workspace {\n    toolchain: "0.0.23"\n}\n' > "$work/repo/workspace.blood"
+cat > "$work/bin/blood" <<'FAKE'
+#!/bin/sh
+if [ "$1" = --version ]; then echo "blood $FAKE_VERSION (fake)"; exit 0; fi
+[ "$*" != "$FAKE_FAILURE" ]
+FAKE
+printf '#!/bin/sh\n[ "openspec $*" != "$FAKE_FAILURE" ]\n' > "$work/bin/openspec"
+chmod +x "$work/bin/blood" "$work/bin/openspec"
+
+failures=0
+# run VERSION FAILURE: runs verify where the fake command FAILURE fails. Sets $status and $output.
+run() {
+    output=$(PATH="$work/bin:$PATH" VERIFY_SELF_TEST=running FAKE_VERSION=$1 FAKE_FAILURE=$2 \
+        "$work/repo/scripts/verify" 2>&1)
+    status=$?
+}
+# expect TITLE CONDITION...: prints the title if the condition holds.
+expect() {
+    title=$1
+    shift
+    if "$@"; then
+        echo "$title"
+    else
+        printf 'failed: %s (exit %s)\n%s\n' "$title" "$status" "$output" >&2
+        failures=$((failures + 1))
+    fi
+}
+last_line() { printf '%s\n' "$output" | tail -n 1; }
+
+passed() { [ "$status" -eq 0 ]; }
+run 0.0.23 none
+expect "[dev-workflow] All checks pass" passed
+
+names_each_step() {
+    for case in "check=blood check" "lint=blood lint" "test=blood test" \
+        "openspec validate --all --strict=openspec validate"; do
+        run 0.0.23 "${case%%=*}"
+        [ "$status" -ne 0 ] && [ "$(last_line)" = "verify: failed at: ${case#*=}" ] || return 1
+    done
+}
+expect "[dev-workflow] Failing step is named" names_each_step
+
+names_both_versions() {
+    [ "$status" -ne 0 ] && case $output in *0.0.23*0.0.9*) true ;; *) false ;; esac
+}
+run 0.0.9 none
+expect "[dev-workflow] Wrong toolchain" names_both_versions
+
+[ "$failures" -eq 0 ]
