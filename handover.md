@@ -4,19 +4,14 @@ Phase 4 (`phase-4-extensions`) is finished. Next is phase 5, `phase-5-release`, 
 
 ## Where things stand
 
-- Phases 1 to 3 are committed on `main` and archived.
-- **Phase 4 is not committed or archived yet.** All of it is in the working tree, and all its tasks are done
-  on the board and ticked in `tasks.md`. `./scripts/verify` passes, with `trace` on this phase.
+- Phases 1 to 4 are committed on `main`, and archived in `openspec/changes/archive/`. Their scenarios are
+  now in `openspec/specs/`.
+- `VERIFY_CHANGES="" ./scripts/verify`, which checks the main specs only, passes.
 - There is no Git remote.
 - `haemo init`, `generate`, `check`, `steps`, `test`, `watch` and `docs` work.
 - Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
 
 ## Start here
-
-1. Ask the user whether to commit phase 4 and archive it, if that has not been done. Earlier phases have two
-   commits each: one with the work, and one with the archive. `openspec archive` writes a placeholder Purpose
-   in each new spec, which `scripts/verify` refuses, so write real ones.
-2. Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -25,10 +20,12 @@ VERIFY_CHANGES="" ./scripts/verify
 boardy next --claim --group phase-5-release
 ```
 
-By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived, so
-until phase 4 is archived that is phase 4. Its last step (`trace`) lists the scenarios still without a test,
-and fails until the phase is done. Every step before it must pass. A full run takes one and a half to two
-minutes, mostly `scripts/e2e-test`.
+By default `scripts/verify` checks the main specs plus the first `phase-*` change that is not archived.
+Its last step (`trace`) lists the scenarios still without a test, and fails until the phase is done.
+Every step before it must pass. A full run takes one and a half to two minutes, mostly `scripts/e2e-test`.
+
+`openspec archive` writes a placeholder Purpose in each new spec, and `scripts/verify` refuses it. Write
+a real one after archiving a phase.
 
 **Phase 5 needs decisions from the user**: the name, creating a repository, pushing, tagging and publishing.
 Do none of these without their approval.

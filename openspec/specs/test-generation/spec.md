@@ -71,7 +71,7 @@ A failed test SHALL report the feature file, the step's line and the step's erro
 - **THEN** the generated file compiles and the message lists the possible types
 
 ### Requirement: Tags
-Case tags SHALL become Blood test tags, apart from the reserved ones.
+Case tags SHALL become Blood test tags, apart from the reserved ones. The `@property` tag SHALL make generation produce a property test.
 
 #### Scenario: Filter by tag
 - **GIVEN** one case tagged `@smoke` and one without tags
@@ -82,12 +82,9 @@ Case tags SHALL become Blood test tags, apart from the reserved ones.
 - **WHEN** a case is tagged `@skip` or `@wip`
 - **THEN** its test is reported as skipped
 
-### Requirement: Unsupported property scenarios
-Generation SHALL refuse the `@property` tag until property scenarios are supported.
-
-#### Scenario: Property tag before support exists
-- **WHEN** a case is tagged `@property`
-- **THEN** generation reports that property scenarios are not supported yet
+#### Scenario: Property tag
+- **WHEN** an outline is tagged `@property`
+- **THEN** each example row becomes one property test that takes a seed and a tape
 
 ### Requirement: Safe and repeatable writing
 Generation SHALL be repeatable byte for byte. It SHALL only replace or delete files it generated, and SHALL write nothing when there are errors.
