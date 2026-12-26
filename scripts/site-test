@@ -1,0 +1,10 @@
+#!/bin/sh
+# Builds the website and checks it in Chrome. Prints the title of each test that passes to stdout, for
+# tools/trace, and problems to stderr. npm fetches what it needs, so the first run needs a network connection.
+set -u
+cd "$(dirname "$0")/../site" || exit 2
+if ! cmp -s package-lock.json node_modules/.lock-used; then
+    npm ci --ignore-scripts --no-audit --no-fund >&2 || exit 2
+    cp package-lock.json node_modules/.lock-used
+fi
+node test.mjs

@@ -22,6 +22,7 @@ results by scenario and step.
 - [Watch mode](watch.md)
 - [Living docs](living-docs.md): your features as a website
 - [Known limits](limits.md)
+- [Agent guide](agents.md): for coding agents, and how to brief them
 
 ## Reference
 

@@ -2,9 +2,14 @@
 
 # Haemoglobin
 
+<img align="right" width="150" src="docs/images/haemo.svg" alt="Haemo, the mascot: a small red drop holding a list with three ticks">
+
 A Gherkin BDD framework for [Blood](https://github.com/anomalyco/blood), written in Blood. You write
 features in plain language and a Blood function for each kind of step. The `haemo` command turns them into
 ordinary Blood tests, runs them with `blood test`, and shows the results by scenario and step.
+
+**[Website](https://nafiulis.me/haemoglobin/)** · [Guide](docs/guide/README.md) ·
+[For coding agents](docs/guide/agents.md)
 
 > Blood is pre-alpha and changes often. Each release of `haemo` supports one version of it: this one is for
 > Blood 0.0.23, on macOS (Apple silicon) and Linux (x86-64 and arm64).

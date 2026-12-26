@@ -60,7 +60,7 @@ test "the job for the newest Blood is not part of other checks" {
 
 test "actions are pinned to commits" {
     provide { std.sys.Host } {
-        for file in ["workflows/ci.yml", "workflows/blood-upgrade.yml", "actions/setup/action.yml"] {
+        for file in ["workflows/ci.yml", "workflows/blood-upgrade.yml", "workflows/pages.yml", "actions/setup/action.yml"] {
             for line in std.sys.Fs.read_text(".github/$file")?.lines() {
                 let at = line.find("uses: ") ?? continue
                 let rest = line[at + "uses: ".len()..].clone()

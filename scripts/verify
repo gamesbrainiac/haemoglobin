@@ -45,6 +45,7 @@ e2e_test() { ./scripts/e2e-test >> "$work/titles.txt"; }
 guide_examples() { node scripts/guide-check.mjs; }
 guide_test() { ./scripts/guide-test >> "$work/titles.txt"; }
 install_test() { ./scripts/install-test >> "$work/titles.txt"; }
+site_test() { ./scripts/site-test >> "$work/titles.txt"; }
 release_test() { ./scripts/release-test >> "$work/titles.txt"; }
 # Our own features need a build of `haemo`, so `haemo test` runs them once there is one.
 other_tests() { blood test --skip-tag acceptance; }
@@ -71,6 +72,7 @@ else
     step "scripts/verify-test" self_test
     step "guide examples" guide_examples
     step "scripts/guide-test" guide_test
+    step "scripts/site-test" site_test
     step "scripts/release-test" release_test
     step "scripts/install-test" install_test
     step "scripts/e2e-test" e2e_test

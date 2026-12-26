@@ -7,3 +7,5 @@ testdata/reports/*.new
 testdata/docs/*.new
 dist/
 .playwright-mcp/
+site/node_modules/
+site/dist/

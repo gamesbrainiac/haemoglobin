@@ -1,35 +1,37 @@
 # Handover
 
-Phase 5 (`phase-5-release`), the last one, is implemented. **Nothing is published**: version 0.1.0 is ready and
-waits for the project owner.
+All five phases are implemented, committed and archived. The repository is public, and so is the website.
+**Version 0.1.0 is not released**: it waits for the project owner.
 
 ## Where things stand
 
-- Phases 1 to 4 are committed on `main` and archived. Phase 5 is neither committed nor archived yet.
-- `./scripts/verify` passes on macOS arm64 and, in an Ubuntu 24.04 container, on Linux arm64. On Linux x86-64,
-  only the unit tests, the build and `scripts/install-test` ran, because emulation is slow.
-- The GitHub workflows have never run, because there is no repository. `actionlint` accepts them, and the
-  scripts they call ran in the containers, but `.github/actions/setup` has not run anywhere.
-- There is no Git remote.
+- The repository is https://github.com/gamesbrainiac/haemoglobin, and its `main` is up to date.
+- The website is https://nafiulis.me/haemoglobin/. The workflow **Pages** publishes it at every push to `main`.
+- `./scripts/verify` passes on macOS arm64. CI runs it on macOS and on Linux x86-64, and builds the archives.
 - Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
 
 ## What is left
 
-These need the owner's approval, each of them:
+Each of these needs the owner's approval:
 
-1. **Confirm the name.** There is an unrelated browser called `G-man3207/Hemoglobin`. The name
-   `gamesbrainiac/haemoglobin` is in the guide, in `add_runtime_command` in `pkg/engine/runtime.blood`, and in
-   some scripts: `git grep gamesbrainiac/haemoglobin` finds them.
-2. **Commit phase 5 and archive it.** `openspec archive` writes a placeholder Purpose in each new spec
-   (`distribution` and `documentation`), and `scripts/verify` refuses it. Write a real one.
-3. **Create the public repository and push.** All 8 earlier commits, the board and the plans become public too.
-4. **Wait for CI on that commit.** It has to pass on macOS and Linux, and it builds the three archives.
-5. **Run `./scripts/prepare-release`.** It collects the archives, checks that everything fits together, and prints
-   the commands that tag and publish. It never publishes anything itself. `--dry-run` works now.
-6. **Publish** with those commands, and then run `./scripts/install-test --published`.
+1. **Run `./scripts/prepare-release`** once CI has passed on the commit to release. It collects the archives, checks
+   that everything fits together, and prints the commands that tag and publish. It never publishes anything itself.
+2. **Publish** with those commands, and then run `./scripts/install-test --published`. The website then drops its
+   notice that this version is not out yet.
 
 After that, the weekly workflow **Newest Blood** says when a new version of Blood breaks something, and
 `docs/upgrading-blood.md` is what to do then.
+
+## The website
+
+- `site/build.mjs` makes it from `docs/guide`. The examples on the landing page come from the README and the guide,
+  so they are run too. `npm ci && npm run build` in `site` writes `site/dist`.
+- **A new page in the guide needs a place in `GROUPS`** in `site/pages.mjs`. The build fails without one.
+- It is modelled on Boardy's website, and its styles started as a copy of Boardy's.
+- Haemo, the mascot, is drawn in `site/mascot.mjs`, with a mood for each result. `docs/images/haemo.svg` is a copy
+  for the README, and `site/assets/images/living-docs.png` is a picture of `haemo docs` for `examples/cart`.
+- `docs/guide/agents.md` has the instructions for coding agents. `llms.txt` lists the whole guide as Markdown.
+- The spec is `openspec/specs/website`, written directly, without a change. `scripts/site-test` tests it in Chrome.
 
 ## Start here
 
@@ -175,8 +177,8 @@ needs `blood pkg fetch` first.
 
 ## Not checked
 
-- The workflows on GitHub, the release itself, and `blood pkg add` from GitHub.
-- Linux x86-64 beyond the unit tests and an installation, such as `haemo watch` and the browser checks. CI will.
+- The release itself, and `blood pkg add` from GitHub.
+- The weekly workflow on GitHub.
 - Older versions of macOS than 27, and Windows.
 - The docs in other browsers than Chrome, and with a screen reader.
 - The open questions at the end of `docs/blood-findings.md`.

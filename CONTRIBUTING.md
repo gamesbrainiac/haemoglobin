@@ -48,6 +48,7 @@ Every requirement has scenarios in `openspec/specs`, and every scenario has a te
 | `features`, `steps` | Our own features |
 | `examples/cart` | A sample project |
 | `docs/guide` | The user guide |
+| `site` | Builds the website from the guide: `npm ci && npm run build` in that folder. Haemo, the mascot, is in `mascot.mjs` |
 | `docs/blood-findings.md` | What we found out about Blood. Read it before you change generated code |
 | `tools/trace` | Checks that every scenario has a test |
 | `tools/release` | Tests of our GitHub workflows |

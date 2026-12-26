@@ -25,6 +25,7 @@ context: |
   - tools/trace  spec-to-test traceability check.
   - tools/release  tests of the GitHub workflows.
   - docs/guide   the user guide. scripts/guide-check.mjs runs its examples.
+  - site         builds the website from the guide. scripts/site-test checks it.
   - examples/cart  sample project, also used as the end-to-end fixture.
 
   Phases: each OpenSpec change is one phase and is implemented in one session. The tasks are
