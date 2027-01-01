@@ -32,7 +32,8 @@ version of Blood, and warns if your project uses another. Pin the version with `
 
 ## Properties
 
-- **They cannot use the real file system, the network or other programs.**
+- **If the steps use the real file system, the network or other programs**, the inputs of a failure are not
+  reduced to the smallest ones.
 - **If a step traps**, the report cannot show the inputs, only the command that replays them.
 - **A generator has to fill a whole parameter**, and does not work in tables, in doc strings or for parameter
   types of your own.

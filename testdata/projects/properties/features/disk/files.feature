@@ -8,3 +8,12 @@ Feature: Files
     Examples:
       | n         |
       | int(0, 9) |
+
+  @property
+  Scenario Outline: A missing file
+    When I add <n>
+    Then there is a file missing.toml
+
+    Examples:
+      | n         |
+      | int(0, 9) |

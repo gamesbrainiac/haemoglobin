@@ -24,8 +24,8 @@ runs:
       shell: bash
       env:
         VERSION: ${{ steps.blood.outputs.version }}
-        # The installer is that of 0.0.23, by its commit. It checks what it downloads, for any version.
-        INSTALLER: https://raw.githubusercontent.com/anomalyco/blood/f3fc22cb0beab5bef698feaf274a7d472deb61af/tools/install/install.sh
+        # The installer is that of 0.0.30, by its commit. It checks what it downloads, for any version.
+        INSTALLER: https://raw.githubusercontent.com/anomalyco/blood/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/tools/install/install.sh
       run: |
         curl -fsSL --retry 3 -o "$RUNNER_TEMP/install-blood.sh" "$INSTALLER"
         sh "$RUNNER_TEMP/install-blood.sh" --version "$VERSION"

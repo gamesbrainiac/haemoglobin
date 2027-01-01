@@ -1,7 +1,7 @@
 [suites.pure]
 steps = "steps"
 
-# Properties cannot use the real file system, so this suite is refused.
+# Properties that use the real file system. Blood runs them, but does not reduce their inputs.
 [suites.disk]
 steps = "steps"
 layers = ["std.sys.SystemFs"]

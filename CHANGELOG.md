@@ -5,7 +5,7 @@ change how things work.
 
 ## 0.1.0
 
-The first release. It supports Blood 0.0.23, on macOS arm64, Linux x86-64 and Linux arm64.
+The first release. It supports Blood 0.0.30, on macOS arm64, Linux x86-64 and Linux arm64.
 
 - `haemo init`, `generate` and `check`: Gherkin features and annotated step functions become ordinary Blood
   tests. Missing, ambiguous and unsuitable steps are reported with their place, and missing ones with a function

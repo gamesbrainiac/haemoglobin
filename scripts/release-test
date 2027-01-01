@@ -8,10 +8,10 @@ trap 'rm -rf "$work"' EXIT
 
 # A repository with the real scripts, and the files that name the version.
 repo=$work/repo
-mkdir -p "$repo/scripts" "$repo/pkg/engine" "$repo/docs/guide" "$work/home/.blood/toolchains/v0.0.99" "$work/bin"
+mkdir -p "$repo/scripts" "$repo/site" "$repo/openspec" "$repo/pkg/engine" "$repo/docs/guide" "$work/home/.blood/toolchains/v0.0.99" "$work/bin"
 cp "$root/scripts/verify" "$root/scripts/set-blood-version" "$root/scripts/blood-upgrade-check" "$repo/scripts/"
 printf 'Workspace {\n    toolchain: "0.0.23"\n}\n' > "$repo/workspace.blood"
-for file in pkg/engine/test_output.blood README.md CONTRIBUTING.md docs/guide/installation.md docs/guide/ci.md; do echo "Blood 0.0.23" > "$repo/$file"; done
+for file in pkg/engine/test_output.blood README.md CONTRIBUTING.md docs/guide/installation.md docs/guide/ci.md site/landing.mjs openspec/config.yaml; do echo "Blood 0.0.23" > "$repo/$file"; done
 (cd "$repo" && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm test) || exit 2
 
 # The new version, which fails at $FAKE_FAILURE, and the old one, which can only install it.
@@ -68,7 +68,7 @@ expect "a version that cannot be installed is reported" no_such_version
 # Every file that names the version has to be changed with it.
 all_named() {
     pinned=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' "$root/workspace.blood")
-    output=$(cd "$root" && grep -l "$pinned" README.md CONTRIBUTING.md docs/guide/*.md pkg/engine/*.blood | grep -v '_tests\.blood$' |
+    output=$(cd "$root" && grep -l "$pinned" README.md CONTRIBUTING.md docs/guide/*.md pkg/engine/*.blood site/*.mjs openspec/config.yaml | grep -v '_tests\.blood$' |
         while read -r file; do grep -q "$file" scripts/set-blood-version || echo "scripts/set-blood-version does not change $file"; done)
     status=0
     [ -z "$output" ]

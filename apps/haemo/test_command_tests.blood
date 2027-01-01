@@ -282,13 +282,17 @@ test "seeds are only for properties" {
     }
 }
 
-test "[property-scenarios] Step needs the real file system" {
+test "a failed property that Blood did not reduce shows its first inputs" {
     provide { Simulated } {
         put_project()
         put("features/a.feature", PROPERTY)
-        answer([], "{\"name\":\"shop.haemo_gen.a.f > p int(0, 9) #1\",\"why\":\"host effects require native execution\"}")
+        // The command of a property that reaches the real machine has a seed, and no replay.
+        let native = "blood test x --seeds 3:1 --engine native"
+        answer([failed_property(9).replace("blood test --replay 'bt1 x' --engine vm", native)], "")
         let r = haemo_run(["test"])
-        assert r.code == 2 && r.err.starts_with("features/a.feature:7: error: ") && r.err.contains("f > p int(0, 9) #1\"") && r.err.contains("such as std.sys.MemFs")
+        assert r.code == 1 && r.err.is_empty()
+        assert r.out.contains("which were not reduced:\n      n = 9\n") && r.out.contains("  Replay these inputs: $native\n")
+        assert !get("asked.txt").contains("--replay")
     }
 }
 

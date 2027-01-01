@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # Installs the version of Blood that your workspace.blood or package.blood asks for.
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.23
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
       - name: Install haemo
         run: |
           url=https://github.com/gamesbrainiac/haemoglobin/releases/download/v0.1.0

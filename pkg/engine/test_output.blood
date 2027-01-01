@@ -3,7 +3,7 @@
 namespace haemo.engine
 
 /// The version of Blood whose output this was written for.
-pub const BLOOD_VERSION: str = "0.0.23"
+pub const BLOOD_VERSION: str = "0.0.30"
 
 /// One test that Blood ran.
 @derive(Eq, Show)

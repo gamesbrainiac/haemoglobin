@@ -1,6 +1,6 @@
 # Recorded output of Blood
 
-What `blood --json test --slowest 1000000` prints, recorded with Blood 0.0.23. `./scripts/record-blood-output`
+What `blood --json test --slowest 1000000` prints, recorded with Blood 0.0.30. `./scripts/record-blood-output`
 records all of it again. The tests in `pkg/engine` read these files.
 
 | File | What was run |

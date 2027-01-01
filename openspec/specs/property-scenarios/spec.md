@@ -74,9 +74,9 @@ When a property fails, the report SHALL show the reduced inputs, the failing ste
 - **THEN** each property tries 100 seeds and other cases run once
 
 ### Requirement: Host access in properties
-A property whose steps reach the real file system, network or clock SHALL be refused with advice.
+A property whose steps reach the real file system, network or clock SHALL run like any other. Blood does not reduce its inputs, so a failure SHALL show the inputs it happened with, say that they were not reduced, and give a command that runs them again.
 
 #### Scenario: Step needs the real file system
 - **GIVEN** a suite whose layers include the real file system
 - **WHEN** a property uses a step that reads a file
-- **THEN** the command exits 2, names the case and suggests an in-memory layer
+- **THEN** the property tries its inputs, and a failure shows them as not reduced, with a command that fails in the same way

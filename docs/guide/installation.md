@@ -1,10 +1,10 @@
 # Installation
 
-You need **Blood 0.0.23**, which is the only version that this release of `haemo` supports. If you do not
+You need **Blood 0.0.30**, which is the only version that this release of `haemo` supports. If you do not
 have it, follow [Blood's instructions](https://github.com/anomalyco/blood#get-started) first. Its
-requirements are ours too: macOS 15 or newer on Apple silicon, or Linux on x86-64 or arm64 with Clang 16
-or newer. On Linux, the command needs glibc 2.34 or newer, as in Ubuntu 22.04 and Debian 12. There is no
-Windows version.
+requirements are ours too: macOS 15 or newer on Apple silicon with Apple Clang 17 or newer, or Linux on
+x86-64 with Clang 16 or newer, or on arm64 with Clang 18 or newer. On Linux, the command needs glibc 2.34
+or newer, as in Ubuntu 22.04 and Debian 12. There is no Windows version.
 
 ## 1. Install the command
 
@@ -55,7 +55,7 @@ feature. The package has the matchers and tables that steps use.
 
 ```sh
 blood new shop && cd shop
-blood toolchain use 0.0.23
+blood toolchain use 0.0.30
 blood pkg add github:gamesbrainiac/haemoglobin@v0.1.0 --path pkg/haemo
 haemo init
 ```

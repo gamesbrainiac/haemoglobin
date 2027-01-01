@@ -8,7 +8,7 @@ All five phases are implemented, committed and archived. The repository is publi
 - The repository is https://github.com/gamesbrainiac/haemoglobin, and its `main` is up to date.
 - The website is https://nafiulis.me/haemoglobin/. The workflow **Pages** publishes it at every push to `main`.
 - `./scripts/verify` passes on macOS arm64. CI runs it on macOS and on Linux x86-64, and builds the archives.
-- Blood 0.0.23 is installed in `~/.blood`, but not added to any shell profile.
+- Blood 0.0.30 is installed in `~/.blood`, but not added to any shell profile.
 
 ## What is left
 
@@ -61,8 +61,8 @@ needs `blood pkg fetch` first.
 
 - **When a property traps**, such as when it divides by zero, the report cannot show the inputs, because the
   test ends before it can report them. It says so, and still gives the replay command.
-- **Steps of a property cannot use the real file system, the network or other programs**, because Blood runs
-  them in its VM. The error says to use a layer in memory.
+- **When the steps of a property use the real machine**, Blood runs them natively and does not reduce the inputs.
+  The report shows the first ones that failed, and says so. Blood 0.0.23 refused these properties.
 - **A generator must fill a whole parameter**: `int` fits `{int}`, and `text` fits `{string}` or `{}`. Custom
   parameter types and placeholders in tables or doc strings are refused.
 - **`haemo watch` starts no run for files other than** `.feature`, `.blood` and `.toml`.

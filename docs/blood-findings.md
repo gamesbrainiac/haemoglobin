@@ -1,7 +1,8 @@
 # What we verified about Blood
 
 Checked on 26 December 2026 by running code on Blood 0.0.23 (macOS arm64), unless a line says
-otherwise. Our whole test suite also passes on Linux arm64 (Ubuntu 24.04). Blood is pre-alpha: re-check this page whenever the pinned version changes.
+otherwise. On 1 January 2027 we moved to Blood 0.0.30: our whole test suite passes with it, and the lines that
+name 0.0.30 were checked again or are new. The times were not measured again. Blood is pre-alpha: re-check this page whenever the pinned version changes.
 
 ## Tests
 
@@ -66,8 +67,8 @@ test "slow" { let n: u64 = 0
 - **`std.test.assert_eq` does not print the two values** in a native run. Our matchers must.
 - **`std.test.fail_msg(text)`** puts `text` on its own line in `observation.detail` in native runs,
   and after `assertion_failed: ` in VM runs.
-- **A bare `assert` names its function too**, as `assert failed in pkg:name#<hash>#<hash> (file:line)`,
-  and then the two values, such as `1 != 99`.
+- **A bare `assert` names its function too**, as `assert failed in pkg:name (file:line)` in 0.0.30, and with hashes
+  after the name in 0.0.23. Then come the two values, such as `1 != 99`.
 - **A trap's detail names the function and line it happened in**, such as
   `division_by_zero in spike:spike.steps.traps at steps.blood:18`.
 - **`defer hook(mut w)?` propagates the hook's failure**, unless another failure is already unwinding.
@@ -112,15 +113,16 @@ first failure is the one reported.
 - A method such as `fn World.new` is the exception: it is `<namespace>.World.new`.
 - Identifiers are ASCII only. `_1a` and keywords are accepted as parts of a namespace.
 - `blood new my-app` names the package `my_app`.
-- `blood --json show --docs NAME` has the signature on one line in `items[].sig`, as written.
+- `blood --json show --docs NAME...` has each signature on one line in `items[].sig`, or in `sig` if there is only one
+  name. In 0.0.30 it has the whole name, as in `pub fn cart.steps.pence(…)`, and is otherwise as written.
 - A block string starts with `"""` at the end of a line. `"""` with text after it is a syntax error.
 
 ## Property tests
 
 - `test "x" (seed: u64, mut t: std.Tape)` runs seeds 0 to 7 in the VM and shrinks failures. A bound
   of 40 broken at 535 shrank to 41.
-- `detail` has the original values the first time. On later runs Blood remembers the failure, and `detail`
-  may already have the shrunk ones. Running `rerun` always gives those.
+- In 0.0.23, `detail` had the original values the first time. In 0.0.30 it had the shrunk ones at once, in all that
+  we tried. Running `rerun` always gives those.
 - **`rerun` is `blood test --replay 'bt1_…' --engine vm`** for a failed property, quoted for a POSIX shell.
   `--json` can be added, and the output has the usual shape. A replay that passes has `stop: Complete`.
   Ordinary failed tests have a `rerun` too, without `--replay`, and so has a property that timed out.
@@ -133,7 +135,10 @@ first failure is the one reported.
 - **In the VM a trap's `detail` is only its name**, such as `division_by_zero`. The functions are in
   `observation.frames[].symbol`. Frames show integers, but of text only the length.
 - `Tape.utf8(max)` counts characters. `int_span` shrinks towards 0, and `uint_span` towards the low end.
-- **`dbg` and host access are refused** ("host effects require native execution"). `MemFs` works.
+- **A property with host access runs natively** in 0.0.30, with the same number of inputs, and its `tier` is
+  `HostEffectful`. It is not shrunk: `reduced` is empty, and `rerun` is `blood test NAME --seeds 0:1 --engine native`,
+  where 0 is the seed that failed. Blood 0.0.23 refused it ("host effects require native execution").
+- `dbg` is refused in the VM (seen in 0.0.23). `MemFs` works.
 
 ## Finding step functions
 
@@ -150,10 +155,10 @@ first failure is the one reported.
   backreferences. `^...$` does not match before a final newline, and `capture_names().len()` is the
   number of groups.
 - **`\d` in `regex` matches digits of every script**, such as `٣`. Write `[0-9]` for numbers.
-- **`diff` needs `allow_ffi: true` and ten `allow_callbacks` entries** in every project that uses it,
+- **`diff` needed `allow_ffi: true` and ten `allow_callbacks` entries** in every project that used it, in 0.0.23,
   although it needs no host access. `pkg/haemo` has its own small line comparison instead.
 - **`watch` needs its rights in three places:** `caps: [.Clock, .Env, .Fs], allow_ffi: true` on the `Dep`, a
-  `Grant` for `["watch", "walk"]` in `workspace.blood`, and `ffi: .Some { value: Ffi {} }` in the package that
+  `Grant` for `["watch", "walk"]` in `workspace.blood` (since 0.0.27 with `source: .Blood`), and `ffi: .Some { value: Ffi {} }` in the package that
   uses it. If the workspace root is a package too, its own `caps` must include all three.
 - **`watch` on macOS** reports absolute paths without symbolic links (`/private/tmp`, not `/tmp`). An edit of
   an existing file can be a `Create`. When a folder is renamed, there are events for the folder only, and

@@ -71,5 +71,9 @@ A run tries 8 inputs. For more, use `--seeds`, for example in a nightly job:
 haemo test --seeds 200
 ```
 
-The steps of a property run in Blood's virtual machine, which cannot reach the real file system, the network
-or other programs. Use [layers](layers.md) in memory.
+## Using the real machine
+
+The steps of a property can reach the real file system, the network or other programs, if the
+[layers](layers.md) of the suite do. But then Blood does not look for smaller values: the report shows the ones
+that failed, and says that they were not reduced. Each of them is a real run too, so clean up in a hook. Layers in
+memory are faster, and give the smallest values.

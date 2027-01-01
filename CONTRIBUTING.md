@@ -2,7 +2,7 @@
 
 ## What you need
 
-- Blood 0.0.23 on your `PATH`, which needs Clang 16 or newer
+- Blood 0.0.30 on your `PATH`, which needs Clang 18 or Apple Clang 17 (on Linux x86-64, Clang 16 is enough)
 - Node.js 22.20 or newer with npm, and OpenSpec: `npm install --global @fission-ai/openspec@2.2.0`
 - `xmllint`, and Google Chrome or the Chromium of Playwright
 

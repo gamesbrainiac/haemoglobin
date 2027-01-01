@@ -74,7 +74,7 @@ priv fn differ(what: str, want: str, got: str) -> Option<str> {
 /// What is wrong with our reading of a fixture, or `.None` if it agrees. What is compared depends on
 /// which expectation the fixture has.
 priv fn compare(yaml_text: str) -> Option<str> fails { yaml.Error } {
-    let d = yaml.parse(yaml_text)?
+    let d = yaml.Doc.parse(yaml_text)?
     let source = field(d, "expression") ?? ""
     let .Some(root) = d.root_id() else { return .Some("the fixture is empty") }
     try {

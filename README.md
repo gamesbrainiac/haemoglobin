@@ -12,7 +12,7 @@ ordinary Blood tests, runs them with `blood test`, and shows the results by scen
 [For coding agents](docs/guide/agents.md)
 
 > Blood is pre-alpha and changes often. Each release of `haemo` supports one version of it: this one is for
-> Blood 0.0.23, on macOS (Apple silicon) and Linux (x86-64 and arm64).
+> Blood 0.0.30, on macOS (Apple silicon) and Linux (x86-64 and arm64).
 
 ## A short demo
 

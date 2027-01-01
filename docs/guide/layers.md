@@ -57,4 +57,5 @@ them.
   `test_caps: [.Fs]` in `package.blood`.
 - **Layers are the same for all features of a suite.** If some features need others, put them in a
   [suite](settings.md) of their own.
-- **[Property scenarios](properties.md) cannot reach the real machine**, so they need layers in memory.
+- **[Property scenarios](properties.md) work best with layers in memory.** With the real machine, a failure is not
+  reduced to its smallest values.

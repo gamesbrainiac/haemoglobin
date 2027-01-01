@@ -229,11 +229,16 @@ more_inputs() {
         prints properties "10 scenarios: 6 passed, 3 failed, 1 skipped"
 }
 expect "[property-scenarios] More inputs" more_inputs
-refuses_files() {
-    in_project properties test --suite disk
-    [ $? -eq 2 ] && grep -q '^features/disk/files.feature:10: error: ".*Files > Reading a file #1".*such as std.sys.MemFs$' "$work/properties.err"
+reads_files() {
+    in_project properties test --suite disk --verbose
+    [ $? -eq 1 ] && prints properties "  ✓ Reading a file #1  8 inputs tried" && prints properties "  ✗ Then there is a file missing.toml" &&
+        prints properties "  It failed with these inputs, which were not reduced:" || return 1
+    input=$(grep '^      n = ' "$work/properties.out")
+    command=$(sed -n 's/^  Replay these inputs: \(.*A missing file.*\)$/\1/p' "$work/properties.out")
+    (cd "$ws" && eval "$command" --json) > "$work/replay.txt" 2>&1
+    grep -qF -- "\"name\\\":\\\"n\\\",\\\"value\\\":\\\"${input##* }\\\"" "$work/replay.txt" || { cat "$work/replay.txt" >&2; return 1; }
 }
-expect "a property that reads a real file is refused" refuses_files
+expect "[property-scenarios] Step needs the real file system" reads_files
 
 # The docs, in a real browser. The checks and their titles are in scripts/docs-check.mjs.
 in_project cart test

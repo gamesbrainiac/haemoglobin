@@ -28,7 +28,7 @@ priv fn each(d: yaml.Doc, path: str, key: str) -> Vec<str> {
 test "[distribution] Failure on one platform" {
     provide { std.sys.Host } {
         let text = std.sys.Fs.read_text(".github/workflows/ci.yml")?
-        let d = yaml.parse(text)?
+        let d = yaml.Doc.parse(text)?
         for event in ["push", "pull_request"] { assert node_at(d, "on/$event").is_some() }
         // Every platform runs to its end, and the name of its job shows which one failed.
         assert text_at(d, "jobs/verify/strategy/fail-fast") == "false"
@@ -43,7 +43,7 @@ test "[distribution] Failure on one platform" {
 
 test "every platform of a release is built and tried" {
     provide { std.sys.Host } {
-        let d = yaml.parse(std.sys.Fs.read_text(".github/workflows/ci.yml")?)?
+        let d = yaml.Doc.parse(std.sys.Fs.read_text(".github/workflows/ci.yml")?)?
         assert each(d, "jobs/build/strategy/matrix/include", "archive") == ["macos-arm64", "linux-x86_64", "linux-arm64"]
         let steps = each(d, "jobs/build/steps", "run")
         assert steps.contains("./scripts/build-release dist") && steps.contains("./scripts/install-test")
@@ -52,7 +52,7 @@ test "every platform of a release is built and tried" {
 
 test "the job for the newest Blood is not part of other checks" {
     provide { std.sys.Host } {
-        let d = yaml.parse(std.sys.Fs.read_text(".github/workflows/blood-upgrade.yml")?)?
+        let d = yaml.Doc.parse(std.sys.Fs.read_text(".github/workflows/blood-upgrade.yml")?)?
         assert node_at(d, "on/schedule").is_some()
         for event in ["push", "pull_request"] { assert node_at(d, "on/$event").is_none() }
     }

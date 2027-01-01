@@ -16,7 +16,7 @@ old=$(sed -n 's/^ *toolchain: "\([0-9.]*\)"$/\1/p' workspace.blood)
 
 # The dots of a version match any character in a pattern.
 pattern=$(printf '%s' "$old" | sed 's/\./\\./g')
-for file in workspace.blood pkg/engine/test_output.blood README.md CONTRIBUTING.md docs/guide/installation.md docs/guide/ci.md; do
+for file in workspace.blood pkg/engine/test_output.blood README.md CONTRIBUTING.md docs/guide/installation.md docs/guide/ci.md site/landing.mjs openspec/config.yaml; do
     [ -f "$file" ] || continue
     grep -q "$pattern" "$file" || { echo "set-blood-version: $file does not name Blood $old any more" >&2; exit 1; }
     sed -i.bak "s/$pattern/$new/g" "$file"

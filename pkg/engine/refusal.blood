@@ -17,30 +17,11 @@ pub fn explain_refusals(plans: Vec<SuitePlan>, picked: Vec<PickedFile>, refused:
         let why = if r.why.contains("\n") || r.name == "request" { r.why.trim().clone() } else { "${r.name}: ${r.why}" }
         if ignored.contains(r.name) || seen.contains(why) { continue }
         seen.push(why.clone())
-        if why.contains("host effects require native execution") {
-            if property_place(plans, r.name) is .Some(at) {
-                out.push(issue(at, "\"${r.name}\" reaches the real machine, which a @property scenario cannot do; give its suite in-memory `layers`, such as std.sys.MemFs"))
-                continue
-            }
-        }
         let at = feature_place(plans, why) ?? file_place("blood test")
         let what = if at.line > 0 { "the test generated for this line does not compile" } else { "Blood cannot run the tests" }
         out.push(issue(at, "$what:\n$why"))
     }
     out
-}
-
-/// Where the property is that Blood reports as `name`.
-priv fn property_place(plans: Vec<SuitePlan>, name: str) -> Option<Place> {
-    for p in plans {
-        for f in p.plan.files {
-            for i in 0..f.cases.len() {
-                if !f.cases[i].bound.tags.property || f.test_name(i) != name { continue }
-                return .Some(Place { path: f.feature.clone(), line: case_line(f.cases[i].bound.case), column: 0 })
-            }
-        }
-    }
-    .None
 }
 
 /// The feature line behind the first place in a generated file that `why` names.

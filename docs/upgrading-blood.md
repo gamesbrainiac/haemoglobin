@@ -15,15 +15,16 @@ version. If it fails, its summary names the version and the step. Nothing else i
 2. Try it without changing anything here. This downloads that version of Blood, and works on a copy:
 
    ```sh
-   ./scripts/blood-upgrade-check 0.0.24
+   ./scripts/blood-upgrade-check X.Y.Z
    ```
 
-3. Start a branch, and change the version everywhere:
+3. Start a branch, and change the version everywhere. If the new version cannot read `workspace.blood`, change that
+   first:
 
    ```sh
-   blood toolchain install 0.0.24
-   blood toolchain default 0.0.24
-   ./scripts/set-blood-version 0.0.24
+   blood toolchain install X.Y.Z
+   blood toolchain default X.Y.Z
+   ./scripts/set-blood-version X.Y.Z
    ```
 
 4. Fix what does not compile. Do not weaken a check to get it to pass.
@@ -50,6 +51,6 @@ version. If it fails, its summary names the version and the step. Nothing else i
 
 | Where | Why it is there |
 |---|---|
-| `stop_child` in `apps/haemo/interruptible.blood` | On Linux, Blood 0.0.23 leaves its tests running when it is stopped |
+| `stop_child` in `apps/haemo/interruptible.blood` | On Linux, Blood 0.0.23 left its tests running when it was stopped. Nobody has tried 0.0.30 without it |
 | `pkg/haemo/diff.blood` | Blood's `diff` package needs rights that every project would have to give it |
-| The replay in `apps/haemo/run_blood.blood` | The first failure of a property does not always have the smallest inputs |
+| The replay in `apps/haemo/run_blood.blood` | In 0.0.23, the first failure of a property did not always have the smallest inputs. In 0.0.30 it did in all that we tried |

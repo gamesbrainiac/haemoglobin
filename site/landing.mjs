@@ -31,7 +31,7 @@ const MOODS = [
 
 const FAQ = [
   ['What is Blood?', 'A young systems programming language with tests, effects and capabilities built in. See <a href="https://github.com/anomalyco/blood">its repository</a>. Haemoglobin is a separate project, written in Blood.'],
-  ['Which versions and systems work?', 'Blood 0.0.23, on macOS with Apple silicon, and on Linux with x86-64 or arm64. There is no Windows version. Blood is pre-alpha, so each release supports one version of it.'],
+  ['Which versions and systems work?', 'Blood 0.0.30, on macOS with Apple silicon, and on Linux with x86-64 or arm64. There is no Windows version. Blood is pre-alpha, so each release supports one version of it.'],
   ['Do my tests depend on the command?', 'The generated files are ordinary Blood tests. Commit them, and <code>blood test</code> runs them without <code>haemo</code>. They do need the small <code>haemo</code> package.'],
   ['Does my editor support it?', 'Features are standard Gherkin, so the usual editor plugins for it highlight them.'],
   ['Is it free?', 'Yes. It is open source under the MIT license.'],
@@ -69,7 +69,7 @@ ${copyBox}
 <div class="agent-rules"><h3>Or keep the rules in your <code>AGENTS.md</code></h3>${code(example(agents, 'Paste this into'), 'markdown')}
 <p><a href="docs/agents.html">Read the agent guide</a>. The whole guide is also there as Markdown, listed in <a href="llms.txt">llms.txt</a>.</p></div></section>
 <section id="setup" class="wrap"><h2>Set up in a few minutes</h2>
-${released ? '' : `<p class="notice"><strong>Version ${version} is not out yet.</strong> The downloads below will work once it is. Until then, you can <a href="docs/installation.html#building-it-yourself">build it yourself</a> from the <code>main</code> branch.</p>\n`}<p class="lead">You need <a href="https://github.com/anomalyco/blood#get-started">Blood 0.0.23</a> first.</p>
+${released ? '' : `<p class="notice"><strong>Version ${version} is not out yet.</strong> The downloads below will work once it is. Until then, you can <a href="docs/installation.html#building-it-yourself">build it yourself</a> from the <code>main</code> branch.</p>\n`}<p class="lead">You need <a href="https://github.com/anomalyco/blood#get-started">Blood 0.0.30</a> first.</p>
 ${tabs('Setup', [{ id: 'setup-macos', label: 'macOS', html: install('macos') }, { id: 'setup-linux', label: 'Linux', html: install('linux') }])}</section>
 <section id="docs" class="wrap"><h2>Documentation</h2>
 ${GROUPS.map(([group, listed]) => `<h3 class="doc-group">${group}</h3><div class="doc-cards">${listed.map(([name, label, summary]) => `<a class="doc-card" href="docs/${name}.html"><strong>${label}</strong><span>${escapeHtml(summary)}</span></a>`).join('')}</div>`).join('\n')}</section>

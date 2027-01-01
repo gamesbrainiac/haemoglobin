@@ -33,7 +33,8 @@ test "[step-definitions] Scanner agrees with the compiler" {
         for i in 0..annotated.len() {
             let f = annotated[i].clone()
             assert shown[i].name == f.name
-            assert shown[i].sig == f.signature
+            // `blood show` puts the namespace before the name, where the source has only the name.
+            assert shown[i].sig.replace("fn cart.steps.", "fn ") == f.signature
             for a in f.annotations { assert shown[i].doc.contains(a.text) }
         }
     }
